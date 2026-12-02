@@ -19,7 +19,7 @@ if not exist "%DIR%data" mkdir "%DIR%data"
     /r:"%FX%\System.Web.Extensions.dll" ^
     /r:"%FX%\System.IO.Compression.dll" ^
     /r:"%FX%\System.IO.Compression.FileSystem.dll" ^
-    "%DIR%src\Program.cs" "%DIR%src\SystemIntegration.cs" "%DIR%src\UpdateManager.cs" "%DIR%src\InputHooks.cs" "%DIR%src\SelftestRunner.cs" "%DIR%src\Packs.cs" "%DIR%src\PaletteWindow.cs" "%DIR%src\MenusAndDialogs.cs" "%DIR%src\ControlCenterTheme.cs" "%DIR%src\Gacha.cs" "%DIR%src\GachaRevealView.cs" "%DIR%src\AccessoryVariants.cs" "%DIR%src\CatCreator.cs" "%DIR%src\CatCreatorWindow.cs" "%DIR%src\WardrobeView.cs" "%DIR%src\KeyStats.cs"
+    "%DIR%software\src\Program.cs" "%DIR%software\src\SystemIntegration.cs" "%DIR%software\src\UpdateManager.cs" "%DIR%software\src\InputHooks.cs" "%DIR%software\src\SelftestRunner.cs" "%DIR%software\src\Packs.cs" "%DIR%software\src\PaletteWindow.cs" "%DIR%software\src\MenusAndDialogs.cs" "%DIR%software\src\ControlCenterTheme.cs" "%DIR%software\src\Gacha.cs" "%DIR%software\src\GachaRevealView.cs" "%DIR%software\src\AccessoryVariants.cs" "%DIR%software\src\CatCreator.cs" "%DIR%software\src\CatCreatorWindow.cs" "%DIR%software\src\WardrobeView.cs" "%DIR%software\src\KeyStats.cs"
 
 if errorlevel 1 exit /b %errorlevel%
 
@@ -27,7 +27,7 @@ if errorlevel 1 exit /b %errorlevel%
     /win32icon:"%DIR%software\assets\tray_icon.ico" ^
     /out:"%DIR%RagdollClack.exe" ^
     /r:"%FX%\System.Windows.Forms.dll" ^
-    "%DIR%src\Launcher.cs"
+    "%DIR%software\src\Launcher.cs"
 
 if errorlevel 1 exit /b %errorlevel%
 echo Build succeeded:

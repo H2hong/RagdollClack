@@ -34,9 +34,14 @@ jobs:
           New-Item -ItemType Directory -Path $stage | Out-Null
 
           Copy-Item "RagdollClack.exe" $stage
-          Copy-Item "README.md" $stage
-          Copy-Item "LICENSE" $stage
-          Copy-Item "software" $stage -Recurse
+          $swOut = Join-Path $stage "software"
+          New-Item -ItemType Directory -Path $swOut -Force | Out-Null
+          Copy-Item "software\RagdollClack.exe" $swOut
+          Copy-Item "software\assets" $swOut -Recurse
+          Copy-Item "software\packs" $swOut -Recurse
+          Copy-Item "software\docs" $swOut -Recurse
+          Copy-Item "README.md" $swOut
+          Copy-Item "LICENSE" $swOut
           New-Item -ItemType Directory -Path (Join-Path $stage "data") -Force | Out-Null
           if (Test-Path "data\README.txt") { Copy-Item "data\README.txt" (Join-Path $stage "data\README.txt") }
 
