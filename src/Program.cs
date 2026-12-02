@@ -16,7 +16,8 @@ using System.Windows.Threading;
 using WinForms = System.Windows.Forms;
 using Drawing = System.Drawing;
 
-[assembly: AssemblyVersion("0.1.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 namespace RagdollClack
 {
@@ -52,7 +53,7 @@ namespace RagdollClack
                 try
                 {
                     File.WriteAllText(
-                        System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "error.log"),
+                        AppPaths.ErrorLogPath,
                         ex.ToString());
                 }
                 catch { }
@@ -152,6 +153,7 @@ namespace RagdollClack
 
         private readonly string _assetsDir;
         private readonly string _packsDir;
+        private readonly string _userPacksDir;
         private readonly AppSettings _settings;
         private readonly bool _selfTest;
 
@@ -190,6 +192,7 @@ namespace RagdollClack
         internal MousePack ActiveMouse { get { return _activeMouse; } }
         internal AppSettings Settings { get { return _settings; } }
         internal string PacksDir { get { return _packsDir; } }
+        internal string UserPacksDir { get { return _userPacksDir; } }
 
         // Active cat sprites (swapped cleanly by ApplyCatPack)
         private BitmapImage _imgBackBody;
@@ -441,13 +444,15 @@ namespace RagdollClack
         public PetWindow(bool selfTest)
         {
             _selfTest = selfTest;
-            _assetsDir = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets");
-            _packsDir = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "packs");
+            _assetsDir = AppPaths.AssetsDir;
+            _packsDir = AppPaths.BuiltinPacksDir;
+            _userPacksDir = AppPaths.UserPacksDir;
+            if (!_selfTest) AppPaths.EnsureDataDirs();
             _settings = AppSettings.Load();
             if (_selfTest) _settings.ReadOnlyMode = true;
-            _gacha = new GachaEngine(AppDomain.CurrentDomain.BaseDirectory);
+            _gacha = new GachaEngine(AppPaths.SoftwareDir, AppPaths.DataDir);
             if (_selfTest) _gacha.ReadOnlyMode = true;
-            _keyStats = new KeyStatsEngine(AppDomain.CurrentDomain.BaseDirectory);
+            _keyStats = new KeyStatsEngine(AppPaths.DataDir);
             if (_selfTest) _keyStats.ReadOnlyMode = true;
 
             Title = "阿狗 & 陈皮 · 桌宠";
@@ -1913,7 +1918,7 @@ namespace RagdollClack
 
         private void LoadAssets()
         {
-            _packLib = PackManager.LoadAll(_packsDir);
+            _packLib = PackManager.LoadAll(_packsDir, _userPacksDir);
             _activeCat = _packLib.FindCat(_settings.CatBreed);
             if (_activeCat == null)
             {
@@ -3334,7 +3339,7 @@ namespace RagdollClack
 
         internal PackImportResult ImportPackPath(string sourcePath, bool showDialog)
         {
-            var res = PackManager.ImportPack(sourcePath, _packsDir);
+            var res = PackManager.ImportPack(sourcePath, _userPacksDir);
             if (res == null) return null;
             if (!res.Success)
             {
@@ -3362,7 +3367,7 @@ namespace RagdollClack
 
         internal string ReloadAllPacks(bool showToast)
         {
-            var fresh = PackManager.LoadAll(_packsDir);
+            var fresh = PackManager.LoadAll(_packsDir, _userPacksDir);
             if (fresh.Cats.Count == 0)
             {
                 string err = "刷新失败：packs/cats/ 下未找到有效猫咪皮肤。";
@@ -3411,9 +3416,12 @@ namespace RagdollClack
             }
             try
             {
-                string catsRoot = System.IO.Path.GetFullPath(System.IO.Path.Combine(_packsDir, "cats"));
+                string userCatsRoot = System.IO.Path.GetFullPath(System.IO.Path.Combine(_userPacksDir, "cats"));
+                string builtinCatsRoot = System.IO.Path.GetFullPath(System.IO.Path.Combine(_packsDir, "cats"));
                 string targetFull = System.IO.Path.GetFullPath(target.DirPath);
-                if (!targetFull.StartsWith(catsRoot + System.IO.Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                bool insideUser = targetFull.StartsWith(userCatsRoot + System.IO.Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+                bool insideBuiltin = targetFull.StartsWith(builtinCatsRoot + System.IO.Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+                if (!insideUser && !insideBuiltin)
                 {
                     message = "皮肤路径异常，已取消删除";
                     return false;

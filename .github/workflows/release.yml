@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release version tag (e.g. v1.0.0)'
+        description: 'Release version tag (e.g. v1.1.0)'
         required: true
-        default: 'v1.0.0'
+        default: 'v1.1.0'
 
 permissions:
   contents: write
@@ -21,24 +21,43 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Build RagdollClack.exe
+      - name: Build main app and root launcher
         shell: cmd
-        run: build.bat
+        run: |
+          call build.bat
+          if errorlevel 1 exit /b %errorlevel%
+          set CSC=C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe
+          set FX=C:\Windows\Microsoft.NET\Framework64\v4.0.30319
+          "%CSC%" /nologo /target:winexe /optimize+ /utf8output ^
+              /win32icon:"assets\tray_icon.ico" ^
+              /out:"RagdollClack_Launcher.exe" ^
+              /r:"%FX%\System.Windows.Forms.dll" ^
+              "src\Launcher.cs"
 
-      - name: Package clean Windows zip
+      - name: Package clean separated software + data Windows zip
         shell: pwsh
         run: |
           $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ github.event.inputs.tag }}" } else { "${{ github.ref_name }}" }
           $stage = Join-Path $env:RUNNER_TEMP "RagdollClack"
           if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
-          New-Item -ItemType Directory -Path $stage | Out-Null
+          $swDir = Join-Path $stage "software"
+          $dataDir = Join-Path $stage "data"
+          New-Item -ItemType Directory -Path $swDir -Force | Out-Null
+          New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
 
-          Copy-Item "RagdollClack.exe" $stage
+          # Root launcher + docs
+          Copy-Item "RagdollClack_Launcher.exe" (Join-Path $stage "RagdollClack.exe")
           Copy-Item "README.md" $stage
           Copy-Item "LICENSE" $stage
-          Copy-Item "assets" $stage -Recurse
-          Copy-Item "packs" $stage -Recurse
-          Copy-Item "docs" $stage -Recurse
+
+          # software/ (replaced safely during upgrades)
+          Copy-Item "RagdollClack.exe" (Join-Path $swDir "RagdollClack.exe")
+          Copy-Item "assets" $swDir -Recurse
+          Copy-Item "packs" $swDir -Recurse
+          Copy-Item "docs" $swDir -Recurse
+
+          # data/ (strictly preserved across all updates)
+          "个人配置、盲盒存档、键鼠统计与自制/导入皮肤均保存在本目录，升级 software 时请保留 data 目录。" | Set-Content -Path (Join-Path $dataDir "README.txt") -Encoding UTF8
 
           $zipName = "RagdollClack-$tag-win64.zip"
           Compress-Archive -Path "$stage\*" -DestinationPath $zipName -Force

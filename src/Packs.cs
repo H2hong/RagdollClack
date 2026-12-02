@@ -247,59 +247,83 @@ namespace RagdollClack
     {
         private static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 10 * 1024 * 1024 };
 
-        public static PackLibrary LoadAll(string packsRoot)
+        public static PackLibrary LoadAll(string packsRoot, string userPacksRoot = null)
         {
             var lib = new PackLibrary();
-            if (!Directory.Exists(packsRoot)) return lib;
-
-            // 1. Scan cats
-            string catsDir = Path.Combine(packsRoot, "cats");
-            if (Directory.Exists(catsDir))
+            var roots = new List<string>();
+            if (!string.IsNullOrEmpty(packsRoot) && Directory.Exists(packsRoot))
+                roots.Add(Path.GetFullPath(packsRoot));
+            if (!string.IsNullOrEmpty(userPacksRoot) && Directory.Exists(userPacksRoot))
             {
-                foreach (string dir in Directory.GetDirectories(catsDir))
+                string userFull = Path.GetFullPath(userPacksRoot);
+                if (roots.Count == 0 || !string.Equals(roots[0], userFull, StringComparison.OrdinalIgnoreCase))
+                    roots.Add(userFull);
+            }
+            if (roots.Count == 0) return lib;
+
+            var catMap = new Dictionary<string, CatPack>(StringComparer.OrdinalIgnoreCase);
+            var kbMap = new Dictionary<string, KeyboardPack>(StringComparer.OrdinalIgnoreCase);
+            var mouseMap = new Dictionary<string, MousePack>(StringComparer.OrdinalIgnoreCase);
+
+            for (int r = 0; r < roots.Count; r++)
+            {
+                string root = roots[r];
+
+                // 1. Scan cats
+                string catsDir = Path.Combine(root, "cats");
+                if (Directory.Exists(catsDir))
                 {
-                    string folder = Path.GetFileName(dir);
-                    if (string.IsNullOrEmpty(folder) || folder.StartsWith("_")) continue;
-                    var pack = TryLoadCat(dir);
-                    if (pack != null) lib.Cats.Add(pack);
+                    foreach (string dir in Directory.GetDirectories(catsDir))
+                    {
+                        string folder = Path.GetFileName(dir);
+                        if (string.IsNullOrEmpty(folder) || folder.StartsWith("_")) continue;
+                        var pack = TryLoadCat(dir);
+                        if (pack != null) catMap[pack.Id] = pack;
+                    }
+                }
+
+                // 2. Scan keyboards
+                string kbDir = Path.Combine(root, "keyboards");
+                if (Directory.Exists(kbDir))
+                {
+                    foreach (string dir in Directory.GetDirectories(kbDir))
+                    {
+                        string folder = Path.GetFileName(dir);
+                        if (string.IsNullOrEmpty(folder) || folder.StartsWith("_")) continue;
+                        var pack = TryLoadKeyboard(dir);
+                        if (pack != null) kbMap[pack.Id] = pack;
+                    }
+                }
+
+                // 3. Scan mice
+                string miceDir = Path.Combine(root, "mice");
+                if (Directory.Exists(miceDir))
+                {
+                    foreach (string dir in Directory.GetDirectories(miceDir))
+                    {
+                        string folder = Path.GetFileName(dir);
+                        if (string.IsNullOrEmpty(folder) || folder.StartsWith("_")) continue;
+                        var pack = TryLoadMouse(dir);
+                        if (pack != null) mouseMap[pack.Id] = pack;
+                    }
                 }
             }
+
+            lib.Cats.AddRange(catMap.Values);
             lib.Cats.Sort((a, b) =>
             {
                 int c = a.Order.CompareTo(b.Order);
                 return c != 0 ? c : string.Compare(a.Id, b.Id, StringComparison.OrdinalIgnoreCase);
             });
 
-            // 2. Scan keyboards
-            string kbDir = Path.Combine(packsRoot, "keyboards");
-            if (Directory.Exists(kbDir))
-            {
-                foreach (string dir in Directory.GetDirectories(kbDir))
-                {
-                    string folder = Path.GetFileName(dir);
-                    if (string.IsNullOrEmpty(folder) || folder.StartsWith("_")) continue;
-                    var pack = TryLoadKeyboard(dir);
-                    if (pack != null) lib.Keyboards.Add(pack);
-                }
-            }
+            lib.Keyboards.AddRange(kbMap.Values);
             lib.Keyboards.Sort((a, b) =>
             {
                 int c = a.Order.CompareTo(b.Order);
                 return c != 0 ? c : string.Compare(a.Id, b.Id, StringComparison.OrdinalIgnoreCase);
             });
 
-            // 3. Scan mice
-            string miceDir = Path.Combine(packsRoot, "mice");
-            if (Directory.Exists(miceDir))
-            {
-                foreach (string dir in Directory.GetDirectories(miceDir))
-                {
-                    string folder = Path.GetFileName(dir);
-                    if (string.IsNullOrEmpty(folder) || folder.StartsWith("_")) continue;
-                    var pack = TryLoadMouse(dir);
-                    if (pack != null) lib.Mice.Add(pack);
-                }
-            }
+            lib.Mice.AddRange(mouseMap.Values);
             lib.Mice.Sort((a, b) =>
             {
                 int c = a.Order.CompareTo(b.Order);

@@ -12,6 +12,90 @@ using WinForms = System.Windows.Forms;
 namespace RagdollClack
 {
     /// <summary>
+    /// Portable directory layout resolver.
+    /// Supports both the clean separated release layout (InstallRoot/software + InstallRoot/data)
+    /// and legacy flat local folders without touching C:\Users\...\AppData.
+    /// </summary>
+    internal static class AppPaths
+    {
+        public static readonly string SoftwareDir;
+        public static readonly string InstallRootDir;
+        public static readonly string DataDir;
+        public static readonly string AssetsDir;
+        public static readonly string DocsDir;
+        public static readonly string BuiltinPacksDir;
+        public static readonly string UserPacksDir;
+        public static readonly bool IsSeparatedLayout;
+        public static readonly string LauncherExePath;
+
+        static AppPaths()
+        {
+            string baseDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            SoftwareDir = baseDir;
+            string folderName = Path.GetFileName(baseDir);
+            string parentDir = Path.GetDirectoryName(baseDir);
+
+            bool inSoftwareSubdir = !string.IsNullOrEmpty(parentDir)
+                && string.Equals(folderName, "software", StringComparison.OrdinalIgnoreCase);
+
+            if (inSoftwareSubdir)
+            {
+                IsSeparatedLayout = true;
+                InstallRootDir = parentDir;
+                DataDir = Path.Combine(InstallRootDir, "data");
+                BuiltinPacksDir = Path.Combine(SoftwareDir, "packs");
+                UserPacksDir = Path.Combine(DataDir, "packs");
+            }
+            else
+            {
+                InstallRootDir = baseDir;
+                string localData = Path.Combine(baseDir, "data");
+                bool hasLegacyRootSaves =
+                    File.Exists(Path.Combine(baseDir, "settings.ini")) ||
+                    File.Exists(Path.Combine(baseDir, "gacha_save.json")) ||
+                    File.Exists(Path.Combine(baseDir, "key_stats.json"));
+                if (Directory.Exists(localData) && !hasLegacyRootSaves)
+                {
+                    IsSeparatedLayout = true;
+                    DataDir = localData;
+                    BuiltinPacksDir = Path.Combine(SoftwareDir, "packs");
+                    UserPacksDir = Path.Combine(DataDir, "packs");
+                }
+                else
+                {
+                    IsSeparatedLayout = false;
+                    DataDir = baseDir;
+                    BuiltinPacksDir = Path.Combine(SoftwareDir, "packs");
+                    UserPacksDir = BuiltinPacksDir;
+                }
+            }
+
+            AssetsDir = Path.Combine(SoftwareDir, "assets");
+            DocsDir = Path.Combine(SoftwareDir, "docs");
+
+            string rootLauncher = Path.Combine(InstallRootDir, "RagdollClack.exe");
+            LauncherExePath = (IsSeparatedLayout && File.Exists(rootLauncher))
+                ? rootLauncher
+                : Path.Combine(SoftwareDir, "RagdollClack.exe");
+        }
+
+        public static string SettingsPath { get { return Path.Combine(DataDir, "settings.ini"); } }
+        public static string GachaSavePath { get { return Path.Combine(DataDir, "gacha_save.json"); } }
+        public static string KeyStatsSavePath { get { return Path.Combine(DataDir, "key_stats.json"); } }
+        public static string ErrorLogPath { get { return Path.Combine(DataDir, "error.log"); } }
+
+        public static void EnsureDataDirs()
+        {
+            try
+            {
+                if (!Directory.Exists(DataDir)) Directory.CreateDirectory(DataDir);
+                if (!Directory.Exists(UserPacksDir)) Directory.CreateDirectory(UserPacksDir);
+            }
+            catch { }
+        }
+    }
+
+    /// <summary>
     /// Atomic temp-file write with optional .bak shadow backup and automatic fallback recovery on read.
     /// Prevents truncated/corrupted settings or JSON saves on power loss or forced termination.
     /// </summary>
@@ -100,7 +184,7 @@ namespace RagdollClack
 
         private static string SettingsPath
         {
-            get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "settings.ini"); }
+            get { return AppPaths.SettingsPath; }
         }
 
         public static AppSettings Load()
@@ -285,6 +369,7 @@ namespace RagdollClack
 
         private static string GetExecutablePath()
         {
+            if (File.Exists(AppPaths.LauncherExePath)) return AppPaths.LauncherExePath;
             try
             {
                 using (var proc = Process.GetCurrentProcess())

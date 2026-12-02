@@ -56,6 +56,9 @@ namespace RagdollClack
         private Border _gachaChargeFill;
         private bool _hasPositioned = false;
         private bool _allowClose = false;
+        private UpdateCheckResult _lastUpdateCheck;
+        private bool _isUpdateBusy = false;
+        private string _updateStatusText = null;
         private Border _pinBtn;
         private Ellipse _pinDot;
         private readonly Dictionary<string, Border> _tabButtons = new Dictionary<string, Border>();
@@ -383,7 +386,7 @@ namespace RagdollClack
             var searchGrid = new Grid { VerticalAlignment = VerticalAlignment.Center };
             _searchPlaceholder = new TextBlock
             {
-                Text = "搜索猫咪、键盘、鼠标、功能，或直接拖入 .zip 皮肤包...",
+                Text = "搜索猫咪、键盘、鼠标、功能，或直接拖入皮肤包 / 更新包 .zip...",
                 FontFamily = UiFont,
                 FontSize = 13.5,
                 Foreground = TextMuted,
@@ -535,7 +538,7 @@ namespace RagdollClack
                     {
                         new TextBlock
                         {
-                            Text = "📦 松手即可一键导入皮肤包",
+                            Text = "📦 松手即可自动识别导入或更新",
                             FontFamily = UiFont,
                             FontSize = 20,
                             FontWeight = FontWeights.Bold,
@@ -544,7 +547,7 @@ namespace RagdollClack
                         },
                         new TextBlock
                         {
-                            Text = "自动识别猫咪（cat.json）/ 键盘（keyboard.json）/ 鼠标（mouse.json）",
+                            Text = "支持皮肤包 .zip（猫咪 / 键盘 / 鼠标）与软件更新包 .zip（自动校验并保留 data 存档）",
                             FontFamily = UiFont,
                             FontSize = 12.5,
                             Foreground = TextSecondary,
@@ -924,6 +927,25 @@ namespace RagdollClack
             UpdateLayout();
         }
 
+        public void ShowSettingsForScreenshot()
+        {
+            _activeTab = "settings";
+            _searchBox.Text = "";
+            _searchQuery = "";
+            _searchPlaceholder.Visibility = Visibility.Visible;
+            UpdateTabStyles();
+            UpdatePinVisual();
+            RebuildContent();
+            var work = SystemParameters.WorkArea;
+            Left = work.Left + (work.Width - Width) * 0.5;
+            Top = work.Top + 40;
+            Opacity = 1.0;
+            _popScale.ScaleX = 1.0;
+            _popScale.ScaleY = 1.0;
+            Show();
+            UpdateLayout();
+        }
+
         public void HidePalette()
         {
             CloseBoxReveal(false);
@@ -1153,7 +1175,7 @@ namespace RagdollClack
                     {
                         try
                         {
-                            string guide = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "docs", "SKIN_GUIDE.md");
+                            string guide = System.IO.Path.Combine(AppPaths.DocsDir, "SKIN_GUIDE.md");
                             if (File.Exists(guide)) Process.Start(guide);
                         }
                         catch { }
@@ -1361,6 +1383,14 @@ namespace RagdollClack
                     if (togCount > 0) _contentHost.Children.Add(togWrap);
                     if (showScale) _contentHost.Children.Add(BuildScaleControl());
                     totalRendered += actCount + togCount + (showScale ? 1 : 0);
+                }
+
+                if ((_activeTab == "settings" || searching) &&
+                    MatchesQuery("版本", "更新", "检测版本", "更新版本", "数据目录", "update", "version", "data"))
+                {
+                    AddSectionHeader("版本与更新", "当前 v" + UpdateManager.CurrentVersion + (AppPaths.IsSeparatedLayout ? " · software / data 独立隔离" : " · 本地便携模式"));
+                    _contentHost.Children.Add(BuildVersionUpdateCard());
+                    totalRendered++;
                 }
             }
 
@@ -2610,7 +2640,7 @@ namespace RagdollClack
         {
             try
             {
-                string promptPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "docs", "AI_CAT_PROMPT.md");
+                string promptPath = System.IO.Path.Combine(AppPaths.DocsDir, "AI_CAT_PROMPT.md");
                 if (!File.Exists(promptPath))
                 {
                     SetToast("未找到 AI_CAT_PROMPT.md 文件", false);
@@ -2636,9 +2666,8 @@ namespace RagdollClack
         {
             try
             {
-                string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-                string promptPath = System.IO.Path.Combine(baseDir, "docs", "AI_CAT_PROMPT.md");
-                string refPath = System.IO.Path.Combine(baseDir, "docs", "AI_STYLE_REFERENCE.png");
+                string promptPath = System.IO.Path.Combine(AppPaths.DocsDir, "AI_CAT_PROMPT.md");
+                string refPath = System.IO.Path.Combine(AppPaths.DocsDir, "AI_STYLE_REFERENCE.png");
                 if (!File.Exists(promptPath))
                 {
                     SetToast("未找到 AI_CAT_PROMPT.md 文件", false);
@@ -2732,8 +2761,208 @@ namespace RagdollClack
             }
         }
 
+        private Border BuildVersionUpdateCard()
+        {
+            var box = new Border
+            {
+                CornerRadius = new CornerRadius(11),
+                Padding = new Thickness(12, 10, 12, 10),
+                Margin = new Thickness(0, 2, 0, 8),
+                Background = CardBg,
+                BorderBrush = CardBorder,
+                BorderThickness = new Thickness(1)
+            };
+            var stack = new StackPanel();
+
+            string status = !string.IsNullOrEmpty(_updateStatusText)
+                ? _updateStatusText
+                : (_lastUpdateCheck != null && !string.IsNullOrEmpty(_lastUpdateCheck.Summary)
+                    ? _lastUpdateCheck.Summary
+                    : "可将新版 .zip 直接拖入窗口自动校验升级，或点下方按钮检测/选择本地更新包（个人 data 数据 100% 保留）。");
+
+            stack.Children.Add(new TextBlock
+            {
+                Text = status,
+                FontFamily = UiFont,
+                FontSize = 11.5,
+                Foreground = (_lastUpdateCheck != null && _lastUpdateCheck.HasUpdate) ? Accent : TextSecondary,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 8)
+            });
+
+            var btnRow = new WrapPanel { Orientation = Orientation.Horizontal };
+            btnRow.Children.Add(BuildActionPill("🔍", _isUpdateBusy ? "处理中..." : "检测版本", OnCheckVersionClick, false));
+
+            bool hasOnlineUpdate = _lastUpdateCheck != null && _lastUpdateCheck.HasUpdate && !string.IsNullOrEmpty(_lastUpdateCheck.DownloadUrl);
+            btnRow.Children.Add(BuildHighlightPill("⬆", hasOnlineUpdate ? ("更新到 v" + _lastUpdateCheck.LatestVersion) : "更新版本（选 .zip）", OnUpdateVersionClick));
+
+            btnRow.Children.Add(BuildActionPill("📂", "打开数据目录", () =>
+            {
+                try
+                {
+                    AppPaths.EnsureDataDirs();
+                    Process.Start("explorer.exe", AppPaths.DataDir);
+                }
+                catch { }
+            }, false));
+
+            stack.Children.Add(btnRow);
+            box.Child = stack;
+            return box;
+        }
+
+        private void OnCheckVersionClick()
+        {
+            if (_isUpdateBusy) return;
+            _isUpdateBusy = true;
+            _updateStatusText = "正在检测最新版本...";
+            RebuildContent();
+            SetToast("正在检测最新发行版...", true);
+
+            UpdateManager.CheckLatestAsync(res =>
+            {
+                Dispatcher.BeginInvoke((Action)(() =>
+                {
+                    _isUpdateBusy = false;
+                    _lastUpdateCheck = res;
+                    _updateStatusText = null;
+                    RebuildContent();
+                    SetToast(res.Summary, res.Success);
+                }));
+            });
+        }
+
+        private void OnUpdateVersionClick()
+        {
+            if (_isUpdateBusy) return;
+
+            bool hasOnline = _lastUpdateCheck != null && _lastUpdateCheck.HasUpdate && !string.IsNullOrEmpty(_lastUpdateCheck.DownloadUrl);
+            if (hasOnline)
+            {
+                bool useOnline = FrostedConfirmDialog.ShowConfirm(
+                    this,
+                    _theme,
+                    "发现新版本 v" + _lastUpdateCheck.LatestVersion,
+                    "检测到新版本 v" + _lastUpdateCheck.LatestVersion + "（当前 v" + UpdateManager.CurrentVersion + "）。\n点击「在线下载更新」将自动下载校验并仅替换 software 程序目录，data 中的个人存档与自制皮肤 100% 保留。\n（如未翻墙下载不便，可点取消并直接把本地新版 .zip 拖入窗口升级）",
+                    "在线下载更新",
+                    "选择本地 .zip");
+                if (useOnline)
+                {
+                    StartOnlineUpdateDownload(_lastUpdateCheck.DownloadUrl, _lastUpdateCheck.LatestVersion);
+                    return;
+                }
+            }
+
+            // Pick a local .zip update package (works 100% offline without VPN!)
+            using (var dlg = new WinForms.OpenFileDialog())
+            {
+                dlg.Title = "选择 RagdollClack 更新包 (.zip)";
+                dlg.Filter = "更新压缩包 (*.zip)|*.zip|所有文件 (*.*)|*.*";
+                dlg.CheckFileExists = true;
+                if (dlg.ShowDialog() == WinForms.DialogResult.OK)
+                {
+                    var upd = UpdateManager.InspectZipForUpdate(dlg.FileName);
+                    if (!upd.IsUpdatePackage)
+                    {
+                        SetToast("该 .zip 不是软件更新包（如为皮肤包，可直接拖入窗口导入）", false);
+                    }
+                    else
+                    {
+                        HandleUpdateZip(dlg.FileName, upd, deleteZipOnFinish: false);
+                    }
+                }
+            }
+            Activate();
+        }
+
+        private void StartOnlineUpdateDownload(string url, string targetVer)
+        {
+            _isUpdateBusy = true;
+            _updateStatusText = "正在下载 v" + targetVer + " 更新包（0%）...";
+            RebuildContent();
+            SetToast("正在下载更新包 v" + targetVer + "...", true);
+
+            UpdateManager.DownloadZipAsync(
+                url,
+                pct =>
+                {
+                    Dispatcher.BeginInvoke((Action)(() =>
+                    {
+                        _updateStatusText = "正在下载 v" + targetVer + " 更新包（" + pct + "%）...";
+                        SetToast(_updateStatusText, true);
+                    }));
+                },
+                (zipPath, err) =>
+                {
+                    Dispatcher.BeginInvoke((Action)(() =>
+                    {
+                        _isUpdateBusy = false;
+                        _updateStatusText = null;
+                        RebuildContent();
+                        if (!string.IsNullOrEmpty(err) || string.IsNullOrEmpty(zipPath))
+                        {
+                            SetToast(err ?? "在线下载更新失败", false);
+                            return;
+                        }
+                        var upd = UpdateManager.InspectZipForUpdate(zipPath);
+                        HandleUpdateZip(zipPath, upd, deleteZipOnFinish: true);
+                    }));
+                });
+        }
+
+        private void HandleUpdateZip(string zipPath, UpdateZipValidation upd, bool deleteZipOnFinish)
+        {
+            if (upd == null || !upd.IsValid)
+            {
+                string msg = (upd != null && !string.IsNullOrEmpty(upd.ErrorMessage)) ? upd.ErrorMessage : "更新包校验失败";
+                SetToast(msg, false);
+                if (deleteZipOnFinish) { try { File.Delete(zipPath); } catch { } }
+                return;
+            }
+
+            string curVer = UpdateManager.CurrentVersion;
+            string pkgVer = upd.PackageVersion ?? "未知版本";
+            int cmp = UpdateManager.CompareVersions(pkgVer, curVer);
+            string verHint = cmp > 0
+                ? string.Format("v{0} → v{1}（新版本）", curVer, pkgVer)
+                : (cmp == 0
+                    ? string.Format("v{0} → v{1}（同版本修复/重装）", curVer, pkgVer)
+                    : string.Format("v{0} → v{1}（版本低于当前）", curVer, pkgVer));
+
+            bool confirmed = FrostedConfirmDialog.ShowConfirm(
+                this,
+                _theme,
+                "更新包校验通过 · 确认升级",
+                "已验证为完整的 RagdollClack 程序更新包：" + verHint + "\n\n即将自动替换 software 程序与内置资源并重启桌宠。\ndata 目录中的个人配置、盲盒收集、键鼠统计与自制猫咪将 100% 保留。",
+                "立即无损升级",
+                "取消");
+            if (!confirmed)
+            {
+                if (deleteZipOnFinish) { try { File.Delete(zipPath); } catch { } }
+                SetToast("已取消版本更新", true);
+                return;
+            }
+
+            string err;
+            bool ok = UpdateManager.StageAndLaunchUpgrade(zipPath, upd, _ownerPet.QuitApp, out err);
+            if (!ok)
+            {
+                SetToast(err ?? "启动更新器失败", false);
+                if (deleteZipOnFinish) { try { File.Delete(zipPath); } catch { } }
+            }
+        }
+
         private void RunImport(string path)
         {
+            if (!string.IsNullOrEmpty(path) && File.Exists(path) && path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+            {
+                var upd = UpdateManager.InspectZipForUpdate(path);
+                if (upd.IsUpdatePackage)
+                {
+                    HandleUpdateZip(path, upd, deleteZipOnFinish: false);
+                    return;
+                }
+            }
             var res = _ownerPet.ImportPackPath(path, showDialog: false);
             if (res == null) return;
             RebuildContent();

@@ -154,13 +154,17 @@ namespace RagdollClack
             Color.FromRgb(255, 108, 178)  // UR
         };
 
-        public GachaEngine(string baseDir) : this(baseDir, new Random()) { }
+        public GachaEngine(string baseDir) : this(baseDir, baseDir, new Random()) { }
 
-        internal GachaEngine(string baseDir, Random rng)
+        public GachaEngine(string softwareDir, string dataDir) : this(softwareDir, dataDir, new Random()) { }
+
+        internal GachaEngine(string baseDir, Random rng) : this(baseDir, baseDir, rng) { }
+
+        internal GachaEngine(string softwareDir, string dataDir, Random rng)
         {
             _rng = rng;
-            _savePath = System.IO.Path.Combine(baseDir, "gacha_save.json");
-            _poolDir = System.IO.Path.Combine(System.IO.Path.Combine(baseDir, "packs"), "gacha");
+            _savePath = System.IO.Path.Combine(dataDir, "gacha_save.json");
+            _poolDir = System.IO.Path.Combine(System.IO.Path.Combine(softwareDir, "packs"), "gacha");
             LoadPool();
             LoadSave();
             EnsureTodayDate();

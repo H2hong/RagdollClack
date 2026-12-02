@@ -1057,11 +1057,11 @@ namespace RagdollClack
         {
             try
             {
-                string catsDir = System.IO.Path.Combine(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "packs"), "cats");
+                string catsDir = System.IO.Path.Combine(_ownerPet != null ? _ownerPet.UserPacksDir : AppPaths.UserPacksDir, "cats");
                 string savedId = CatCreatorRenderer.SaveToPackDirectory(_recipe, catsDir);
                 _ownerPet.ReloadAllPacksAndActivateCat(savedId);
                 if (_onSavedCallback != null) _onSavedCallback();
-                SetFooterToast("保存成功！已生成标准皮肤包 packs/cats/" + savedId + " 并立即换上桌宠", true);
+                SetFooterToast("保存成功！已保存到个人数据目录并立即换上桌宠（" + savedId + "）", true);
             }
             catch (Exception ex)
             {

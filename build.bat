@@ -14,8 +14,9 @@ set DIR=%~dp0
     /r:"%FX%\System.Windows.Forms.dll" ^
     /r:"%FX%\System.Drawing.dll" ^
     /r:"%FX%\System.Web.Extensions.dll" ^
+    /r:"%FX%\System.IO.Compression.dll" ^
     /r:"%FX%\System.IO.Compression.FileSystem.dll" ^
-    "%DIR%src\Program.cs" "%DIR%src\SystemIntegration.cs" "%DIR%src\InputHooks.cs" "%DIR%src\SelftestRunner.cs" "%DIR%src\Packs.cs" "%DIR%src\PaletteWindow.cs" "%DIR%src\MenusAndDialogs.cs" "%DIR%src\ControlCenterTheme.cs" "%DIR%src\Gacha.cs" "%DIR%src\GachaRevealView.cs" "%DIR%src\AccessoryVariants.cs" "%DIR%src\CatCreator.cs" "%DIR%src\CatCreatorWindow.cs" "%DIR%src\WardrobeView.cs" "%DIR%src\KeyStats.cs"
+    "%DIR%src\Program.cs" "%DIR%src\SystemIntegration.cs" "%DIR%src\UpdateManager.cs" "%DIR%src\InputHooks.cs" "%DIR%src\SelftestRunner.cs" "%DIR%src\Packs.cs" "%DIR%src\PaletteWindow.cs" "%DIR%src\MenusAndDialogs.cs" "%DIR%src\ControlCenterTheme.cs" "%DIR%src\Gacha.cs" "%DIR%src\GachaRevealView.cs" "%DIR%src\AccessoryVariants.cs" "%DIR%src\CatCreator.cs" "%DIR%src\CatCreatorWindow.cs" "%DIR%src\WardrobeView.cs" "%DIR%src\KeyStats.cs"
 
 if errorlevel 1 exit /b %errorlevel%
 echo Build succeeded: %DIR%RagdollClack.exe
