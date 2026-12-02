@@ -16,6 +16,11 @@ using System.Windows.Threading;
 using WinForms = System.Windows.Forms;
 using Drawing = System.Drawing;
 
+[assembly: AssemblyTitle("RagdollClack")]
+[assembly: AssemblyDescription("RagdollClack - Windows desktop pet with keyboard & mouse sync")]
+[assembly: AssemblyCompany("RagdollClack")]
+[assembly: AssemblyProduct("RagdollClack")]
+[assembly: AssemblyCopyright("Copyright (c) 2026 RagdollClack (MIT License)")]
 [assembly: AssemblyVersion("1.1.0.0")]
 [assembly: AssemblyFileVersion("1.1.0.0")]
 
@@ -35,8 +40,28 @@ namespace RagdollClack
                     singleInstance = new SingleInstanceGuard();
                     if (!singleInstance.TryAcquire()) return;
                 }
+                AppDomain.CurrentDomain.UnhandledException += (s, e) =>
+                {
+                    CrashLog.Write("AppDomain" + (e.IsTerminating ? " (terminating)" : ""), e.ExceptionObject as Exception);
+                };
                 var app = new Application();
                 app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                int uiErrorCount = 0;
+                long uiErrorWindowStart = 0;
+                var uiErrorClock = Stopwatch.StartNew();
+                app.DispatcherUnhandledException += (s, e) =>
+                {
+                    CrashLog.Write("Dispatcher", e.Exception);
+                    long now = uiErrorClock.ElapsedMilliseconds;
+                    if (now - uiErrorWindowStart > 10000) { uiErrorWindowStart = now; uiErrorCount = 0; }
+                    uiErrorCount++;
+                    // Keep the pet alive on isolated glitches; bail out only on a tight error storm.
+                    e.Handled = selfTest || uiErrorCount < 8;
+                    if (!e.Handled)
+                    {
+                        MessageBox.Show("程序遇到连续异常，即将退出。\n错误日志已保存到：\n" + AppPaths.ErrorLogPath + "\n\n可将该文件发给作者协助排查。", "Ragdoll Clack", MessageBoxButton.OK, MessageBoxImage.Error);
+                    }
+                };
                 var window = new PetWindow(selfTest);
                 if (singleInstance != null)
                 {
@@ -50,16 +75,10 @@ namespace RagdollClack
             }
             catch (Exception ex)
             {
-                try
-                {
-                    File.WriteAllText(
-                        AppPaths.ErrorLogPath,
-                        ex.ToString());
-                }
-                catch { }
+                CrashLog.Write("Startup", ex);
                 if (!selfTest)
                 {
-                    MessageBox.Show("启动失败：\n" + ex.Message, "Ragdoll Clack", MessageBoxButton.OK, MessageBoxImage.Error);
+                    MessageBox.Show("启动失败：\n" + ex.Message + "\n\n错误日志：" + AppPaths.ErrorLogPath, "Ragdoll Clack", MessageBoxButton.OK, MessageBoxImage.Error);
                 }
             }
             finally
@@ -416,7 +435,11 @@ namespace RagdollClack
         }
 
         private bool HasDesktopSurface { get { return !_settings.BackgroundMode && !_dodgeHidden && !_fullscreenHidden && IsVisible; } }
-        private long _lastHookZoomTick = 0;
+        private long _lastHookZoomTick = -1000;
+        private Microsoft.Win32.PowerModeChangedEventHandler _powerModeHandler;
+        private Microsoft.Win32.SessionEndingEventHandler _sessionEndingHandler;
+        private EventHandler _displaySettingsHandler;
+        private bool _isFirstRun;
 
         // Tray icon
         private WinForms.NotifyIcon _trayIcon;
@@ -519,6 +542,7 @@ namespace RagdollClack
             _packsDir = AppPaths.BuiltinPacksDir;
             _userPacksDir = AppPaths.UserPacksDir;
             if (!_selfTest) AppPaths.EnsureDataDirs();
+            _isFirstRun = !_selfTest && !File.Exists(AppPaths.SettingsPath) && !File.Exists(AppPaths.SettingsPath + ".bak");
             _settings = AppSettings.Load();
             if (_selfTest) _settings.ReadOnlyMode = true;
             _gacha = new GachaEngine(AppPaths.SoftwareDir, AppPaths.DataDir);
@@ -526,7 +550,7 @@ namespace RagdollClack
             _keyStats = new KeyStatsEngine(AppPaths.DataDir);
             if (_selfTest) _keyStats.ReadOnlyMode = true;
 
-            Title = "阿狗 & 陈皮 · 桌宠";
+            Title = "RagdollClack";
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
             Background = Brushes.Transparent;
@@ -1025,6 +1049,12 @@ namespace RagdollClack
             {
                 SetupTrayIcon();
                 InstallHooks();
+                RegisterSystemEvents();
+                if (_isFirstRun)
+                {
+                    _settings.Save();
+                    Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, (Action)ShowFirstRunHint);
+                }
             }
 
             _currentTimerMs = _settings.BackgroundMode && !_selfTest ? 500 : 16;
@@ -2949,8 +2979,21 @@ namespace RagdollClack
             var work = SystemParameters.WorkArea;
             if (preservePosition && !double.IsNaN(_settings.Left) && !double.IsNaN(_settings.Top))
             {
-                Left = Math.Max(work.Left - 80, Math.Min(work.Right - Width + 80, _settings.Left));
-                Top = Math.Max(work.Top - 80, Math.Min(work.Bottom - Height + 80, _settings.Top));
+                Rect host;
+                if (TryFindHostWorkArea(_settings.Left, _settings.Top, Width, Height, out host))
+                {
+                    // Still on a connected monitor (primary or secondary): keep it there.
+                    Left = Math.Max(host.Left - 80, Math.Min(host.Right - Width + 80, _settings.Left));
+                    Top = Math.Max(host.Top - 80, Math.Min(host.Bottom - Height + 80, _settings.Top));
+                }
+                else
+                {
+                    // Monitor was unplugged or resolution changed: bring the cat home to the primary screen.
+                    Left = work.Right - Width - 28;
+                    Top = work.Bottom - Height - 8;
+                    _settings.Left = Left;
+                    _settings.Top = Top;
+                }
             }
             else if (!preservePosition)
             {
@@ -3046,7 +3089,7 @@ namespace RagdollClack
         {
             if (!_settings.DodgeMode && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
             {
-                long nowTick = Environment.TickCount;
+                long nowTick = _clock.ElapsedMilliseconds;
                 if (nowTick - _lastHookZoomTick > 40)
                 {
                     HandleCtrlWheelZoom(e.Delta);
@@ -3074,6 +3117,117 @@ namespace RagdollClack
                 _currentTimerMs = ms;
                 _timer.Interval = TimeSpan.FromMilliseconds(ms);
             }
+        }
+
+        /// <summary>
+        /// Returns the work area (in WPF DIPs) of the monitor that shows the largest part of the given rect,
+        /// or false when less than a small grab-able portion would remain visible on any monitor.
+        /// </summary>
+        private static bool TryFindHostWorkArea(double left, double top, double w, double h, out Rect host)
+        {
+            host = SystemParameters.WorkArea;
+            try
+            {
+                var primary = WinForms.Screen.PrimaryScreen;
+                double sx = primary != null && primary.Bounds.Width > 0 ? SystemParameters.PrimaryScreenWidth / primary.Bounds.Width : 1.0;
+                double sy = primary != null && primary.Bounds.Height > 0 ? SystemParameters.PrimaryScreenHeight / primary.Bounds.Height : 1.0;
+                var win = new Rect(left, top, Math.Max(1, w), Math.Max(1, h));
+                double best = 0;
+                var screens = WinForms.Screen.AllScreens;
+                for (int i = 0; i < screens.Length; i++)
+                {
+                    var wa = screens[i].WorkingArea;
+                    var r = new Rect(wa.Left * sx, wa.Top * sy, wa.Width * sx, wa.Height * sy);
+                    var inter = Rect.Intersect(win, r);
+                    if (inter.IsEmpty) continue;
+                    double area = inter.Width * inter.Height;
+                    if (area > best) { best = area; host = r; }
+                }
+                double minVisible = Math.Min(120.0 * 120.0, win.Width * win.Height * 0.25);
+                return best >= minVisible;
+            }
+            catch
+            {
+                return true;
+            }
+        }
+
+        private void RegisterSystemEvents()
+        {
+            try
+            {
+                _powerModeHandler = (s, e) =>
+                {
+                    if (e.Mode == Microsoft.Win32.PowerModes.Suspend)
+                    {
+                        Dispatcher.BeginInvoke((Action)SaveAllNow);
+                    }
+                    else if (e.Mode == Microsoft.Win32.PowerModes.Resume)
+                    {
+                        // Windows may silently drop low-level hooks across sleep/hibernate; re-attach them.
+                        Dispatcher.BeginInvoke(DispatcherPriority.Background, (Action)(() =>
+                        {
+                            ReinstallHooks();
+                            MarkUserActivity();
+                            EnsureOnVisibleScreen();
+                        }));
+                    }
+                };
+                _sessionEndingHandler = (s, e) => { try { Dispatcher.Invoke((Action)SaveAllNow); } catch { } };
+                _displaySettingsHandler = (s, e) =>
+                {
+                    Dispatcher.BeginInvoke(DispatcherPriority.Background, (Action)EnsureOnVisibleScreen);
+                };
+                Microsoft.Win32.SystemEvents.PowerModeChanged += _powerModeHandler;
+                Microsoft.Win32.SystemEvents.SessionEnding += _sessionEndingHandler;
+                Microsoft.Win32.SystemEvents.DisplaySettingsChanged += _displaySettingsHandler;
+            }
+            catch { }
+        }
+
+        private void UnregisterSystemEvents()
+        {
+            try
+            {
+                if (_powerModeHandler != null) Microsoft.Win32.SystemEvents.PowerModeChanged -= _powerModeHandler;
+                if (_sessionEndingHandler != null) Microsoft.Win32.SystemEvents.SessionEnding -= _sessionEndingHandler;
+                if (_displaySettingsHandler != null) Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= _displaySettingsHandler;
+            }
+            catch { }
+            _powerModeHandler = null;
+            _sessionEndingHandler = null;
+            _displaySettingsHandler = null;
+        }
+
+        private void SaveAllNow()
+        {
+            try { if (_gacha != null) _gacha.SaveNow(); } catch { }
+            try { if (_keyStats != null) _keyStats.SaveNow(); } catch { }
+            try { if (_settings != null) _settings.Save(); } catch { }
+        }
+
+        private void EnsureOnVisibleScreen()
+        {
+            if (_selfTest || _dodgeHidden || _isDragging || _settings.BackgroundMode) return;
+            if (double.IsNaN(_settings.Left) || double.IsNaN(_settings.Top)) return;
+            double oldL = _settings.Left, oldT = _settings.Top;
+            ApplyScaleAndBounds(preservePosition: true);
+            UpdateCachedScreenRect();
+            if (Math.Abs(oldL - _settings.Left) > 0.5 || Math.Abs(oldT - _settings.Top) > 0.5) _settings.Save();
+        }
+
+        private void ShowFirstRunHint()
+        {
+            try
+            {
+                if (_trayIcon == null) return;
+                _trayIcon.ShowBalloonTip(
+                    7000,
+                    "RagdollClack 已在托盘运行",
+                    "单击托盘图标或按 Ctrl+Alt+Space 打开控制中心\n右键猫咪弹出快捷菜单，Ctrl+滚轮可缩放大小",
+                    WinForms.ToolTipIcon.Info);
+            }
+            catch { }
         }
 
         internal void HandleExternalWakeup()
@@ -3337,6 +3491,7 @@ namespace RagdollClack
 
         internal void OpenCatCreator()
         {
+            if (!FeatureFlags.EnableCatCreator) return;
             if (_creatorWin == null || !_creatorWin.IsLoaded)
             {
                 _creatorWin = new CatCreatorWindow(this, () => RefreshPaletteIfVisible());
@@ -3425,7 +3580,7 @@ namespace RagdollClack
             {
                 _trayIcon = new WinForms.NotifyIcon
                 {
-                    Text = "阿狗 & 陈皮 · 点击打开控制面板 (Ctrl+Alt+Space)",
+                    Text = "RagdollClack · 单击打开控制中心 (Ctrl+Alt+Space)",
                     Visible = true
                 };
                 string icoPath = System.IO.Path.Combine(_assetsDir, "tray_icon.ico");
@@ -4538,8 +4693,8 @@ namespace RagdollClack
                 try { _creatorWin.Close(); } catch { }
                 _creatorWin = null;
             }
-            if (_kbHook != IntPtr.Zero) { UnhookWindowsHookEx(_kbHook); _kbHook = IntPtr.Zero; }
-            if (_msHook != IntPtr.Zero) { UnhookWindowsHookEx(_msHook); _msHook = IntPtr.Zero; }
+            UnregisterSystemEvents();
+            UninstallHooks();
             if (_trayIcon != null)
             {
                 var menu = _trayIcon.ContextMenuStrip;

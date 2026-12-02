@@ -12,6 +12,49 @@ using WinForms = System.Windows.Forms;
 namespace RagdollClack
 {
     /// <summary>
+    /// Release-channel feature switches.
+    /// </summary>
+    internal static class FeatureFlags
+    {
+        // static readonly (not const) so disabled branches compile without unreachable-code warnings.
+        public static readonly bool EnableCatCreator = false;
+    }
+
+    /// <summary>
+    /// Appends timestamped crash/exception reports to data/error.log (size-capped) for tester feedback.
+    /// </summary>
+    internal static class CrashLog
+    {
+        private static readonly object Sync = new object();
+        private const long MaxBytes = 512 * 1024;
+
+        public static void Write(string source, Exception ex)
+        {
+            try
+            {
+                lock (Sync)
+                {
+                    string path = AppPaths.ErrorLogPath;
+                    string dir = Path.GetDirectoryName(path);
+                    if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                    if (File.Exists(path) && new FileInfo(path).Length > MaxBytes)
+                    {
+                        string old = path + ".old";
+                        try { if (File.Exists(old)) File.Delete(old); File.Move(path, old); } catch { }
+                    }
+                    var sb = new StringBuilder();
+                    sb.AppendLine("==== " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " [" + (source ?? "?") + "] ====");
+                    sb.AppendLine("Version: " + Assembly.GetExecutingAssembly().GetName().Version + "  OS: " + Environment.OSVersion + (Environment.Is64BitProcess ? " x64" : " x86") + "  CLR: " + Environment.Version);
+                    sb.AppendLine(ex != null ? ex.ToString() : "(no exception object)");
+                    sb.AppendLine();
+                    File.AppendAllText(path, sb.ToString(), Encoding.UTF8);
+                }
+            }
+            catch { }
+        }
+    }
+
+    /// <summary>
     /// Portable directory layout resolver.
     /// Supports both the clean separated release layout (InstallRoot/software + InstallRoot/data)
     /// and legacy flat local folders without touching C:\Users\...\AppData.

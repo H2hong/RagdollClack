@@ -726,11 +726,14 @@ namespace RagdollClack
                 Hide();
                 _ownerPet.OpenPaletteToTab("wardrobe");
             });
-            AddItem("✦", AccentGold, "捏猫工坊（自定义小猫）", null, false, () =>
+            if (FeatureFlags.EnableCatCreator)
             {
-                Hide();
-                _ownerPet.OpenCatCreator();
-            });
+                AddItem("✦", AccentGold, "捏猫工坊（自定义小猫）", null, false, () =>
+                {
+                    Hide();
+                    _ownerPet.OpenCatCreator();
+                });
+            }
             long ksTotal = (_ownerPet.KeyStats != null) ? (_ownerPet.KeyStats.SaveData.TotalPresses + _ownerPet.KeyStats.SaveData.TotalMouseClicks) : 0;
             AddItem("__BAR_CHART__", AccentCyan, "键鼠排行", ksTotal > 0 ? (ksTotal.ToString("N0") + " 次") : null, false, () =>
             {

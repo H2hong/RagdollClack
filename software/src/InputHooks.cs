@@ -80,6 +80,7 @@ namespace RagdollClack
 
         private void InstallHooks()
         {
+            UninstallHooks();
             _kbProc = KeyboardHookCallback;
             _msProc = MouseHookCallback;
             using (var proc = Process.GetCurrentProcess())
@@ -89,6 +90,18 @@ namespace RagdollClack
                 _kbHook = SetWindowsHookEx(WH_KEYBOARD_LL, _kbProc, hMod, 0);
                 _msHook = SetWindowsHookEx(WH_MOUSE_LL, _msProc, hMod, 0);
             }
+        }
+
+        private void UninstallHooks()
+        {
+            if (_kbHook != IntPtr.Zero) { UnhookWindowsHookEx(_kbHook); _kbHook = IntPtr.Zero; }
+            if (_msHook != IntPtr.Zero) { UnhookWindowsHookEx(_msHook); _msHook = IntPtr.Zero; }
+        }
+
+        private void ReinstallHooks()
+        {
+            if (_selfTest) return;
+            try { InstallHooks(); } catch { }
         }
 
         private IntPtr KeyboardHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
@@ -117,7 +130,7 @@ namespace RagdollClack
             return CallNextHookEx(_kbHook, nCode, wParam, lParam);
         }
 
-        private long _lastMouseHookTick = 0;
+        private long _lastMouseHookTick = -1000;
         private IntPtr MouseHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
         {
             if (nCode >= 0)
@@ -135,7 +148,7 @@ namespace RagdollClack
                             int delta = (short)((info.mouseData >> 16) & 0xFFFF);
                             if (delta != 0)
                             {
-                                _lastHookZoomTick = Environment.TickCount;
+                                _lastHookZoomTick = _clock.ElapsedMilliseconds;
                                 Dispatcher.BeginInvoke((Action)(() => HandleCtrlWheelZoom(delta)));
                                 return (IntPtr)1; // Consume wheel so background app doesn't zoom accidentally
                             }
@@ -144,7 +157,7 @@ namespace RagdollClack
                 }
                 else if (msg == WM_MOUSEMOVE || msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN)
                 {
-                    long nowTick = Environment.TickCount;
+                    long nowTick = _clock.ElapsedMilliseconds;
                     if (msg != WM_MOUSEMOVE || (nowTick - _lastMouseHookTick) >= 18)
                     {
                         _lastMouseHookTick = nowTick;

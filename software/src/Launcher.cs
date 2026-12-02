@@ -5,6 +5,11 @@ using System.Reflection;
 using System.Text;
 using System.Windows.Forms;
 
+[assembly: AssemblyTitle("RagdollClack")]
+[assembly: AssemblyDescription("RagdollClack Launcher")]
+[assembly: AssemblyCompany("RagdollClack")]
+[assembly: AssemblyProduct("RagdollClack")]
+[assembly: AssemblyCopyright("Copyright (c) 2026 RagdollClack (MIT License)")]
 [assembly: AssemblyVersion("1.1.0.0")]
 [assembly: AssemblyFileVersion("1.1.0.0")]
 

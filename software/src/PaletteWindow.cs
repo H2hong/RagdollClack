@@ -1071,7 +1071,7 @@ namespace RagdollClack
                 {
                     AddSectionHeader("猫咪皮肤", string.Format("共 {0} 只 · 点击即切换", count));
                     _contentHost.Children.Add(catsWrap);
-                    if (_activeTab == "cat" || (!searching && _activeTab == "all"))
+                    if (FeatureFlags.EnableCatCreator && (_activeTab == "cat" || (!searching && _activeTab == "all")))
                     {
                         var studioBar = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 4) };
                         studioBar.Children.Add(BuildHighlightPill("✦", "捏一只我的猫（捏猫工坊 · 零成本统一画风）", () => _ownerPet.OpenCatCreator()));
@@ -1199,7 +1199,7 @@ namespace RagdollClack
                 // AI Custom Cat Kit V2 + Built-in Cat Creator Studio
                 var aiWrap = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
                 int aiCount = 0;
-                if (MatchesQuery("捏猫", "捏脸", "工坊", "自定义猫", "配色", "creator"))
+                if (FeatureFlags.EnableCatCreator && MatchesQuery("捏猫", "捏脸", "工坊", "自定义猫", "配色", "creator"))
                 {
                     aiWrap.Children.Add(BuildHighlightPill("✦", "打开捏猫工坊", () => _ownerPet.OpenCatCreator()));
                     aiCount++;
@@ -1377,7 +1377,7 @@ namespace RagdollClack
                 if ((_activeTab == "settings" || searching) &&
                     MatchesQuery("主题", "外观", "白天", "夜晚", "透明度", "theme", "appearance", "opacity", "transparency"))
                 {
-                    AddSectionHeader("主题与透明度", "控制中心、工坊与全部弹窗同步");
+                    AddSectionHeader("主题与透明度", "控制中心与全部弹窗同步");
                     _contentHost.Children.Add(BuildAppearanceControl(st));
                     totalRendered++;
                 }
@@ -2951,7 +2951,7 @@ namespace RagdollClack
             }
 
             string err;
-            bool ok = UpdateManager.StageAndLaunchUpgrade(zipPath, upd, _ownerPet.QuitApp, out err);
+            bool ok = UpdateManager.StageAndLaunchUpgrade(zipPath, upd, _ownerPet.QuitApp, out err, deleteZipOnFinish ? zipPath : null);
             if (!ok)
             {
                 SetToast(err ?? "启动更新器失败", false);

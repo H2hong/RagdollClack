@@ -418,7 +418,7 @@ namespace RagdollClack
         /// waits for the current process to exit, replaces ONLY program/builtin files (leaving data/
         /// and custom user packs 100% untouched), and restarts the pet automatically.
         /// </summary>
-        public static bool StageAndLaunchUpgrade(string zipPath, UpdateZipValidation info, Action saveAndExitApp, out string error)
+        public static bool StageAndLaunchUpgrade(string zipPath, UpdateZipValidation info, Action saveAndExitApp, out string error, string tempZipToDelete = null)
         {
             error = null;
             if (info == null || !info.IsValid)
@@ -459,37 +459,63 @@ namespace RagdollClack
                 string relaunchExe = AppPaths.LauncherExePath;
 
                 var sb = new StringBuilder();
-                sb.AppendLine("$ErrorActionPreference = 'SilentlyContinue'");
+                sb.AppendLine("$ErrorActionPreference = 'Stop'");
                 sb.AppendLine("$pidWait = " + pid);
                 sb.AppendLine("$deadline = (Get-Date).AddSeconds(20)");
                 sb.AppendLine("while ((Get-Date) -lt $deadline) {");
                 sb.AppendLine("    if (-not (Get-Process -Id $pidWait -ErrorAction SilentlyContinue)) { break }");
                 sb.AppendLine("    Start-Sleep -Milliseconds 200");
                 sb.AppendLine("}");
-                sb.AppendLine("Start-Sleep -Milliseconds 300");
+                sb.AppendLine("Start-Sleep -Milliseconds 350");
                 sb.AppendLine("$srcSoftware = " + PsQuote(srcSoftware));
                 sb.AppendLine("$srcRoot = " + PsQuote(pkgRoot));
                 sb.AppendLine("$srcLauncher = " + PsQuote(srcLauncher));
                 sb.AppendLine("$targetSoftware = " + PsQuote(targetSoftware));
                 sb.AppendLine("$targetRoot = " + PsQuote(targetRoot));
+                sb.AppendLine("$dataDir = " + PsQuote(AppPaths.DataDir));
+                sb.AppendLine("$tempZip = " + PsQuote(tempZipToDelete ?? ""));
                 sb.AppendLine("$isSeparated = $" + (isSeparated ? "true" : "false"));
+                sb.AppendLine("$updateErrors = New-Object System.Collections.Generic.List[string]");
+                sb.AppendLine("function Copy-FileRetry($from, $to, $retries = 8, $delayMs = 400) {");
+                sb.AppendLine("    if (-not (Test-Path $from)) { return $true }");
+                sb.AppendLine("    $dir = Split-Path $to -Parent");
+                sb.AppendLine("    if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }");
+                sb.AppendLine("    for ($i = 1; $i -le $retries; $i++) {");
+                sb.AppendLine("        try {");
+                sb.AppendLine("            Copy-Item -LiteralPath $from -Destination $to -Force -ErrorAction Stop");
+                sb.AppendLine("            return $true");
+                sb.AppendLine("        } catch {");
+                sb.AppendLine("            if ($i -eq $retries) { $updateErrors.Add(($to + ': ' + $_.Exception.Message)); return $false }");
+                sb.AppendLine("            Start-Sleep -Milliseconds $delayMs");
+                sb.AppendLine("        }");
+                sb.AppendLine("    }");
+                sb.AppendLine("    return $false");
+                sb.AppendLine("}");
                 sb.AppendLine("function Copy-Tree($from, $to) {");
                 sb.AppendLine("    if (-not (Test-Path $from)) { return }");
                 sb.AppendLine("    if (-not (Test-Path $to)) { New-Item -ItemType Directory -Path $to -Force | Out-Null }");
-                sb.AppendLine("    Copy-Item -Path (Join-Path $from '*') -Destination $to -Recurse -Force");
+                sb.AppendLine("    try {");
+                sb.AppendLine("        Copy-Item -Path (Join-Path $from '*') -Destination $to -Recurse -Force -ErrorAction Stop");
+                sb.AppendLine("    } catch {");
+                sb.AppendLine("        $updateErrors.Add(($to + ': ' + $_.Exception.Message))");
+                sb.AppendLine("    }");
                 sb.AppendLine("}");
                 sb.AppendLine("# Replace ONLY software/builtin files; NEVER touch data/, saves, or user custom cats!");
-                sb.AppendLine("Copy-Item -Path (Join-Path $srcSoftware 'RagdollClack.exe') -Destination (Join-Path $targetSoftware 'RagdollClack.exe') -Force");
+                sb.AppendLine("Copy-FileRetry (Join-Path $srcSoftware 'RagdollClack.exe') (Join-Path $targetSoftware 'RagdollClack.exe') | Out-Null");
                 sb.AppendLine("Copy-Tree (Join-Path $srcSoftware 'assets') (Join-Path $targetSoftware 'assets')");
                 sb.AppendLine("Copy-Tree (Join-Path $srcSoftware 'docs') (Join-Path $targetSoftware 'docs')");
+                sb.AppendLine("foreach ($doc in @('README.md', 'LICENSE')) {");
+                sb.AppendLine("    $ps = Join-Path $srcSoftware $doc");
+                sb.AppendLine("    if (Test-Path $ps) { Copy-FileRetry $ps (Join-Path $targetSoftware $doc) 3 250 | Out-Null }");
+                sb.AppendLine("}");
                 sb.AppendLine("if ($isSeparated) {");
                 sb.AppendLine("    Copy-Tree (Join-Path $srcSoftware 'packs') (Join-Path $targetSoftware 'packs')");
                 sb.AppendLine("    if ($srcLauncher -and (Test-Path $srcLauncher)) {");
-                sb.AppendLine("        Copy-Item -Path $srcLauncher -Destination (Join-Path $targetRoot 'RagdollClack.exe') -Force");
+                sb.AppendLine("        Copy-FileRetry $srcLauncher (Join-Path $targetRoot 'RagdollClack.exe') | Out-Null");
                 sb.AppendLine("    }");
                 sb.AppendLine("    foreach ($doc in @('README.md', 'LICENSE')) {");
                 sb.AppendLine("        $p = Join-Path $srcRoot $doc");
-                sb.AppendLine("        if (Test-Path $p) { Copy-Item -Path $p -Destination (Join-Path $targetRoot $doc) -Force }");
+                sb.AppendLine("        if (Test-Path $p) { Copy-FileRetry $p (Join-Path $targetRoot $doc) 3 250 | Out-Null }");
                 sb.AppendLine("    }");
                 sb.AppendLine("} else {");
                 sb.AppendLine("    foreach ($sub in @('gacha', 'keyboards', 'mice')) {");
@@ -499,11 +525,21 @@ namespace RagdollClack
                 sb.AppendLine("        Copy-Tree (Join-Path $srcSoftware ('packs\\cats\\' + $cat)) (Join-Path $targetSoftware ('packs\\cats\\' + $cat))");
                 sb.AppendLine("    }");
                 sb.AppendLine("}");
+                sb.AppendLine("if ($updateErrors.Count -gt 0) {");
+                sb.AppendLine("    try {");
+                sb.AppendLine("        if (-not (Test-Path $dataDir)) { New-Item -ItemType Directory -Path $dataDir -Force | Out-Null }");
+                sb.AppendLine("        $logPath = Join-Path $dataDir 'update_error.log'");
+                sb.AppendLine("        ((Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + \"`r`n\" + ($updateErrors -join \"`r`n\")) | Set-Content -Path $logPath -Encoding UTF8");
+                sb.AppendLine("        Add-Type -AssemblyName System.Windows.Forms");
+                sb.AppendLine("        [System.Windows.Forms.MessageBox]::Show(\"部分更新文件替换失败（可能被安全软件短暂占用或目录缺少写入权限）：`r`n`r`n\" + $updateErrors[0] + \"`r`n`r`n详情已记录到 data\\update_error.log，请关闭占用后重试或手动覆盖 software 文件夹。\", 'RagdollClack 更新提示', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning) | Out-Null");
+                sb.AppendLine("    } catch { }");
+                sb.AppendLine("}");
                 sb.AppendLine("$launch = " + PsQuote(relaunchExe));
                 sb.AppendLine("if (-not (Test-Path $launch)) { $launch = Join-Path $targetSoftware 'RagdollClack.exe' }");
-                sb.AppendLine("Start-Process -FilePath $launch -WorkingDirectory (Split-Path $launch -Parent)");
+                sb.AppendLine("try { Start-Process -FilePath $launch -WorkingDirectory (Split-Path $launch -Parent) } catch { }");
                 sb.AppendLine("Start-Sleep -Seconds 1");
-                sb.AppendLine("Remove-Item -Path " + PsQuote(workDir) + " -Recurse -Force");
+                sb.AppendLine("if ($tempZip -and (Test-Path $tempZip)) { Remove-Item -LiteralPath $tempZip -Force -ErrorAction SilentlyContinue }");
+                sb.AppendLine("Remove-Item -LiteralPath " + PsQuote(workDir) + " -Recurse -Force -ErrorAction SilentlyContinue");
 
                 File.WriteAllText(scriptPath, sb.ToString(), new UTF8Encoding(true));
 

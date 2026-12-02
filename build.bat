@@ -9,6 +9,7 @@ if not exist "%DIR%data" mkdir "%DIR%data"
 
 "%CSC%" /nologo /target:winexe /optimize+ /utf8output ^
     /win32icon:"%DIR%software\assets\tray_icon.ico" ^
+    /win32manifest:"%DIR%software\src\app.manifest" ^
     /out:"%DIR%software\RagdollClack.exe" ^
     /r:"%WPF%\PresentationCore.dll" ^
     /r:"%WPF%\PresentationFramework.dll" ^
@@ -25,6 +26,7 @@ if errorlevel 1 exit /b %errorlevel%
 
 "%CSC%" /nologo /target:winexe /optimize+ /utf8output ^
     /win32icon:"%DIR%software\assets\tray_icon.ico" ^
+    /win32manifest:"%DIR%software\src\app.manifest" ^
     /out:"%DIR%RagdollClack.exe" ^
     /r:"%FX%\System.Windows.Forms.dll" ^
     "%DIR%software\src\Launcher.cs"
