@@ -1,0 +1,317 @@
+{
+  "acc_sprout": {
+    "classic": {
+      "weight": 9,
+      "appearances": {
+        "original": { "number": 1, "weight": 6 },
+        "golden": { "number": 2, "weight": 3, "paints": { "stem": "#C2922E", "left": "#FFE270", "right": "#FFD048", "trim": "#8F651C" } },
+        "sakura": { "number": 3, "weight": 2, "paints": { "stem": "#B86A86", "left": "#FFB5CE", "right": "#FF95BA", "trim": "#9C4668" } }
+      }
+    },
+    "prism": {
+      "weight": 1,
+      "appearances": {
+        "fixed": { "number": 4, "paints": { "stem": "#5CA89B", "left": ["#8CEBCF", "#82D4FF", "#C39BFF"], "right": ["#FFE67B", "#FF9BC0", "#9EE8FF"], "trim": "#4B6878" } }
+      }
+    }
+  },
+  "acc_flower": {
+    "petal": {
+      "weight": 9,
+      "appearances": {
+        "original": { "number": 1, "weight": 6 },
+        "sky": { "number": 2, "weight": 3, "paints": { "petal": "#A8DCFF", "center": "#FFF0A6", "trim": "#5B8FB8" } },
+        "lavender": { "number": 3, "weight": 2, "paints": { "petal": "#D6B4FF", "center": "#FFE694", "trim": "#8359B5" } }
+      }
+    },
+    "sunset": {
+      "weight": 1,
+      "appearances": {
+        "fixed": { "number": 4, "paints": { "petal": ["#FF94B8", "#FFD58A", "#9EE6FF"], "center": "#FFF5C2", "trim": "#B05D84" } }
+      }
+    }
+  },
+  "acc_bandaid": {
+    "pastel": {
+      "weight": 9,
+      "appearances": {
+        "original": { "number": 1, "weight": 6 },
+        "berry": { "number": 2, "weight": 3, "paints": { "fill": "#FFB6CC", "pad": "#FFF0F5", "trim": "#B85C7A" } },
+        "mint": { "number": 3, "weight": 2, "paints": { "fill": "#B8ECD8", "pad": "#F0FCF7", "trim": "#4E8E76" } }
+      }
+    },
+    "starry": {
+      "weight": 1,
+      "appearances": {
+        "fixed": { "number": 4, "paints": { "fill": ["#A8A2FF", "#7AD8FF", "#FFA6D4"], "pad": "#FAF7FF", "trim": "#5D528C" } }
+      }
+    }
+  },
+  "acc_blushstar": {
+    "charm": {
+      "weight": 9,
+      "appearances": {
+        "original": { "number": 1, "weight": 6 },
+        "honey": { "number": 2, "weight": 3, "paints": { "fill": "#FFD46E", "accent": "#FF9AB8", "trim": "#B87A2E" } },
+        "sky": { "number": 3, "weight": 2, "paints": { "fill": "#8AD8FF", "accent": "#D2A8FF", "trim": "#4B7CA8" } }
+      }
+    },
+    "prism": {
+      "weight": 1,
+      "appearances": {
+        "fixed": { "number": 4, "paints": { "fill": ["#FF88BC", "#FFE47A", "#8BEAD2"], "accent": "#FFF4B2", "trim": "#7A4C86" } }
+      }
+    }
+  },
+  "acc_roundglasses": {
+    "frame": {
+      "weight": 9,
+      "appearances": {
+        "original": { "number": 1, "weight": 6 },
+        "rosegold": { "number": 2, "weight": 3, "paints": { "trim": "#D4848E", "lens": "#30FFD8E4" } },
+        "silver": { "number": 3, "weight": 2, "paints": { "trim": "#8C9AA8", "lens": "#2EE0F2FF" } }
+      }
+    }
+  },
+  "acc_fishsnack": {
+    "flavor": {
+      "weight": 9,
+      "appearances": {
+        "original": { "number": 1, "weight": 6 },
+        "mackerel": { "number": 2, "weight": 3, "paints": { "fill": "#9EC4E6", "fin": "#6692BF", "trim": "#3C5878" } },
+        "taiyaki": { "number": 3, "weight": 2, "paints": { "fill": "#FFB4C8", "fin": "#F082A2", "trim": "#9C4662" } }
+      }
+    }
+  },
+  "acc_bow": {
+    "velvet": {
+      "weight": 9,
+      "appearances": {
+        "original": { "number": 1, "weight": 6 },
+        "midnight": { "number": 2, "weight": 3, "paints": { "left": "#4269AB", "right": "#263E79", "knot": "#BCE6FF", "trim": "#A4C9F1" } },
+        "cream": { "number": 3, "weight": 2, "paints": { "left": "#FFF0CC", "right": "#F9D997", "knot": "#FFF7E2", "trim": "#A76D38" } }
+      }
+    },
+    "rainbow_weave": {
+      "weight": 1,
+      "appearances": {
+        "fixed": { "number": 4, "paints": { "left": ["#FF7CA7", "#FFE67B", "#8CEBCF"], "right": ["#82E9ED", "#A3A8FF", "#FF85CA"], "knot": "#FFF1B3", "trim": "#694374" } }
+      }
+    }
+  },
+  "acc_glasses": {
+    "shade": {
+      "weight": 9,
+      "appearances": {
+        "original": { "number": 1, "weight": 6 },
+        "amber": { "number": 2, "weight": 3, "paints": { "lens": ["#B86E2E", "#5C2E12"], "trim": "#3B2214" } }
+      }
+    },
+    "aurora": {
+      "weight": 1,
+      "appearances": {
+        "fixed": { "number": 3, "paints": { "lens": ["#52D1FF", "#A96BFF", "#FF6CAE"], "trim": "#2C2446" } }
+      }
+    }
+  },
+  "acc_headphones": {
+    "lightband": {
+      "weight": 9,
+      "appearances": {
+        "original": { "number": 1, "weight": 6 },
+        "ice": { "number": 2, "weight": 3, "paints": { "band": "#77DEFF", "left": "#68C7F9", "right": "#68C7F9", "trim": "#26436E" } }
+      }
+    },
+    "duotone": {
+      "weight": 1,
+      "appearances": {
+        "fixed": { "number": 3, "paints": { "band": ["#B779FF", "#9279FF", "#4EEACF"], "left": "#B779FF", "right": "#4EEACF", "trim": "#4D3C72" } }
+      }
+    }
+  },
+  "acc_beret": {
+    "atelier": {
+      "weight": 9,
+      "appearances": {
+        "original": { "number": 1, "weight": 6 },
+        "cream": { "number": 2, "weight": 3, "paints": { "fill": "#F7F0E2", "band": "#D8C9B0", "trim": "#8C7A62" } },
+        "burgundy": { "number": 3, "weight": 2, "paints": { "fill": "#9E364C", "band": "#6B1E2E", "trim": "#471420" } }
+      }
+    },
+    "mist": {
+      "weight": 1,
+      "appearances": {
+        "fixed": { "number": 4, "paints": { "fill": "#8DA9C4", "band": "#5C7894", "trim": "#3B4F64" } }
+      }
+    }
+  },
+  "acc_scarf": {
+    "knit": {
+      "weight": 9,
+      "appearances": {
+        "original": { "number": 1, "weight": 6 },
+        "matcha": { "number": 2, "weight": 3, "paints": { "fill": "#86B884", "stripe": "#FAF5E6", "trim": "#486E4A" } },
+        "academy": { "number": 3, "weight": 2, "paints": { "fill": "#3B5884", "stripe": "#DCE8F7", "trim": "#233654" } }
+      }
+    },
+    "rainbow": {
+      "weight": 1,
+      "appearances": {
+        "fixed": { "number": 4, "paints": { "fill": ["#FF94B4", "#FFE07D", "#8CE6CC", "#9EB4FF"], "stripe": "#FFFDF7", "trim": "#6B527A" } }
+      }
+    }
+  },
+  "acc_necktie": {
+    "office": {
+      "weight": 9,
+      "appearances": {
+        "original": { "number": 1, "weight": 6 },
+        "crimson": { "number": 2, "weight": 3, "paints": { "fill": "#C8384A", "stripe": "#FFE6B3", "trim": "#741C28" } },
+        "latte": { "number": 3, "weight": 2, "paints": { "fill": "#B88C62", "stripe": "#FAF0DF", "trim": "#6B4E34" } }
+      }
+    },
+    "prism": {
+      "weight": 1,
+      "appearances": {
+        "fixed": { "number": 4, "paints": { "fill": ["#FF88BC", "#FFE47A", "#8BEAD2", "#9CB4FF"], "stripe": "#FFFFFF", "trim": "#664E80" } }
+      }
+    }
+  },
+  "acc_cap": {
+    "street": {
+      "weight": 9,
+      "appearances": {
+        "original": { "number": 1, "weight": 6 },
+        "obsidian": { "number": 2, "weight": 3, "paints": { "fill": "#303440", "brim": "#1B1E26", "patch": "#FFCC4E", "trim": "#14161D" } },
+        "matcha": { "number": 3, "weight": 2, "paints": { "fill": "#A8D098", "brim": "#6A9462", "patch": "#FFF5D6", "trim": "#426240" } }
+      }
+    },
+    "sakura": {
+      "weight": 1,
+      "appearances": {
+        "fixed": { "number": 4, "paints": { "fill": "#FFB4CE", "brim": "#E0769E", "patch": "#FFF6D6", "trim": "#9C4668" } }
+      }
+    }
+  },
+  "acc_crown": {
+    "royal": {
+      "weight": 9,
+      "appearances": {
+        "original": { "number": 1, "weight": 6 },
+        "silver": { "number": 2, "weight": 3, "paints": { "fill": ["#F4F7FC", "#B8C4D8"], "gem": "#4AA8FF", "trim": "#4E5B70" } }
+      }
+    },
+    "rosegold": {
+      "weight": 1,
+      "appearances": {
+        "fixed": { "number": 3, "paints": { "fill": ["#FFD5C8", "#E6958E"], "gem": "#FF5E9C", "trim": "#7A4448" } }
+      }
+    }
+  },
+  "acc_tophat": {
+    "classic": {
+      "weight": 9,
+      "appearances": {
+        "original": { "number": 1, "weight": 6 },
+        "ivory": { "number": 2, "weight": 3, "paints": { "fill": "#F8F3E6", "ribbon": "#D9A441", "trim": "#7D6B58" } }
+      }
+    },
+    "navy": {
+      "weight": 1,
+      "appearances": {
+        "fixed": { "number": 3, "paints": { "fill": "#223456", "ribbon": "#74C8FF", "trim": "#141E33" } }
+      }
+    }
+  },
+  "acc_starclip": {
+    "star": {
+      "weight": 9,
+      "appearances": {
+        "original": { "number": 1, "weight": 6 },
+        "pink": { "number": 2, "weight": 3, "paints": { "fill": "#FFA8CE", "trim": "#C25484" } }
+      }
+    },
+    "aurora": {
+      "weight": 1,
+      "appearances": {
+        "fixed": { "number": 3, "paints": { "fill": ["#8CEBFF", "#C9A3FF", "#FF9ED2"], "trim": "#6B5698" } }
+      }
+    }
+  },
+  "acc_wings": {
+    "feather": {
+      "weight": 9,
+      "appearances": {
+        "original": { "number": 1, "weight": 6 },
+        "imp": { "number": 2, "weight": 3, "paints": { "fill": "#3B3452", "inner": "#9B68E6", "trim": "#1E192E" } },
+        "sakura": { "number": 3, "weight": 2, "paints": { "fill": "#FFE8F0", "inner": "#FFA8C8", "trim": "#B85C7E" } }
+      }
+    },
+    "aurora": {
+      "weight": 1,
+      "appearances": {
+        "fixed": { "number": 4, "paints": { "fill": ["#E6FAFF", "#E8DCFF", "#FFE4F2"], "inner": ["#8CEBFF", "#C29EFF", "#FF9EC8"], "trim": "#6F649E" } }
+      }
+    }
+  },
+  "acc_moonring": {
+    "lunar": {
+      "weight": 9,
+      "appearances": {
+        "original": { "number": 1, "weight": 6 },
+        "ice": { "number": 2, "weight": 3, "paints": { "fill": "#9CEAFF", "ring": "#B4B6F0FF", "trim": "#4686B8" } }
+      }
+    },
+    "sakura": {
+      "weight": 1,
+      "appearances": {
+        "fixed": { "number": 3, "paints": { "fill": ["#FFAAD0", "#FFE49E"], "ring": "#B4FFC8E2", "trim": "#B05280" } }
+      }
+    }
+  },
+  "acc_halo": {
+    "glow": {
+      "weight": 8,
+      "appearances": {
+        "original": { "number": 1, "weight": 5 },
+        "ice": { "number": 2, "weight": 3, "paints": { "fill": "#A8ECFF" } }
+      }
+    },
+    "prism": {
+      "weight": 2,
+      "appearances": {
+        "fixed": { "number": 3, "paints": { "fill": ["#FF9BC4", "#FFE68A", "#92F0DC", "#B69EFF"] } }
+      }
+    }
+  },
+  "acc_rainbow_crown": {
+    "mythic": {
+      "weight": 8,
+      "appearances": {
+        "original": { "number": 1, "weight": 5 },
+        "aurora": { "number": 2, "weight": 3, "paints": { "fill": ["#6CE8FF", "#969EFF", "#E68EFF"], "gem": "#7CEBFF", "trim": "#3D3A6E" } }
+      }
+    },
+    "solar": {
+      "weight": 2,
+      "appearances": {
+        "fixed": { "number": 3, "paints": { "fill": ["#FFE87A", "#FF9A52", "#FF5E8A"], "gem": "#FFF2A6", "trim": "#6E3228" } }
+      }
+    }
+  },
+  "acc_cybervisor": {
+    "holo": {
+      "weight": 8,
+      "appearances": {
+        "original": { "number": 1, "weight": 5 },
+        "aurora": { "number": 2, "weight": 3, "paints": { "lens": ["#C07A6CFF", "#C048E6FF"], "accent": "#B4F6FF", "trim": "#28224A" } }
+      }
+    },
+    "solar": {
+      "weight": 2,
+      "appearances": {
+        "fixed": { "number": 3, "paints": { "lens": ["#C0FFDC5E", "#C0FF4E78"], "accent": "#FFF2A6", "trim": "#4E1E28" } }
+      }
+    }
+  }
+}

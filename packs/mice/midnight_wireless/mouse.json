@@ -1,0 +1,13 @@
+{
+  "id": "midnight_wireless",
+  "name": "暗夜磨砂无线鼠",
+  "order": 2,
+  "image": "mouse.png",
+  "width": 82.0,
+  "height": 80.0,
+  "padCenterX": 128.0,
+  "padCenterY": 552.0,
+  "padRangeX": 32.0,
+  "padRangeY": 40.0,
+  "clickGlowColor": "#38BDF8"
+}

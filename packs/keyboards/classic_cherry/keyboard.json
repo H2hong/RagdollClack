@@ -1,0 +1,21 @@
+{
+  "id": "classic_cherry",
+  "name": "经典樱桃色",
+  "order": 4,
+  "baseFill": "#9E1346",
+  "baseStroke": "#6E0B2F",
+  "wellFill": "#820F39",
+  "keyBg": "#DF236A",
+  "keyBorder": "#A8164D",
+  "accentBg": "#C81A5B",
+  "accentBorder": "#8E103E",
+  "litBg": "#AE144E",
+  "litBorder": "#7D0B35",
+  "glowColor": "#D81E62",
+  "textColor": "#FFFFFF",
+  "accentTextColor": "#FFFFFF",
+  "litTextColor": "#FFFFFF",
+  "popupBg": "#DF236A",
+  "popupBorder": "#8E103E",
+  "popupText": "#FFFFFF"
+}

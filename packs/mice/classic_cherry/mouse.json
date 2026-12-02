@@ -1,0 +1,13 @@
+{
+  "id": "classic_cherry",
+  "name": "经典樱桃色",
+  "order": 3,
+  "image": "mouse.png",
+  "width": 82.0,
+  "height": 80.0,
+  "padCenterX": 128.0,
+  "padCenterY": 552.0,
+  "padRangeX": 32.0,
+  "padRangeY": 40.0,
+  "clickGlowColor": "#FF4D8D"
+}

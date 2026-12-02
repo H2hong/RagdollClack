@@ -1,0 +1,21 @@
+{
+  "id": "dark_hacker",
+  "name": "暗夜极客黑",
+  "order": 2,
+  "baseFill": "#16181D",
+  "baseStroke": "#0A0C0F",
+  "wellFill": "#22262E",
+  "keyBg": "#2D323B",
+  "keyBorder": "#1C2026",
+  "accentBg": "#38BDF8",
+  "accentBorder": "#0284C7",
+  "litBg": "#22D3EE",
+  "litBorder": "#06B6D4",
+  "glowColor": "#38BDF8",
+  "textColor": "#E2E8F0",
+  "accentTextColor": "#0F172A",
+  "litTextColor": "#0F172A",
+  "popupBg": "#1E293B",
+  "popupBorder": "#38BDF8",
+  "popupText": "#F1F5F9"
+}

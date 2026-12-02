@@ -1,0 +1,21 @@
+{
+  "id": "cream_retro",
+  "name": "复古奶油",
+  "order": 1,
+  "baseFill": "#282A2E",
+  "baseStroke": "#1A1C1F",
+  "wellFill": "#383A40",
+  "keyBg": "#F7F4EC",
+  "keyBorder": "#B8B2A8",
+  "accentBg": "#E6B852",
+  "accentBorder": "#BA8A2E",
+  "litBg": "#FFD048",
+  "litBorder": "#FF8812",
+  "glowColor": "#FFB224",
+  "textColor": "#4E4842",
+  "accentTextColor": "#4E4842",
+  "litTextColor": "#3A2810",
+  "popupBg": "#FDFAF4",
+  "popupBorder": "#7E766C",
+  "popupText": "#383430"
+}

@@ -1,0 +1,136 @@
+{
+  "id": "chenpi",
+  "name": "陈皮",
+  "order": 2,
+  "scale": 1.07,
+  "eyes": {
+    "maxLookX": 4.8,
+    "maxLookY": 3.4,
+    "left": {
+      "cx": 287.5,
+      "cy": 184.0,
+      "clipRx": 16.5,
+      "clipRy": 14.5,
+      "pupilDiam": 20.5,
+      "irisInner": "#B2AC7C",
+      "irisMid": "#948E62",
+      "irisOuter": "#6C6644",
+      "pupilCenter": "#342A1E",
+      "pupilEdge": "#18120C",
+      "hlSize": 5.6,
+      "hlAlpha": 255
+    },
+    "right": {
+      "cx": 351.5,
+      "cy": 184.0,
+      "clipRx": 16.5,
+      "clipRy": 14.5,
+      "pupilDiam": 20.5,
+      "irisInner": "#989EA4",
+      "irisMid": "#7A8086",
+      "irisOuter": "#5C6167",
+      "pupilCenter": "#404246",
+      "pupilEdge": "#26282C",
+      "hlSize": 5.2,
+      "hlAlpha": 230
+    }
+  },
+  "arms": {
+    "halfWUpper": 26.0,
+    "halfWWrist": 17.5,
+    "pawWidth": 62.0,
+    "pawHeight": 42.0,
+    "leftShoulderX": 274.0,
+    "rightShoulderX": 366.0,
+    "shoulderY": 314.0,
+    "leftRestX": 274.0,
+    "rightRestX": 366.0,
+    "restY": 524.0,
+    "maxSideReach": 105.0,
+    "outerBulge": 8.5,
+    "outerBulgeStretch": 5.0,
+    "innerPinch": 3.5,
+    "innerPinchStretch": 2.0,
+    "innerCurveEnd": 3.5,
+    "mouseLeanAngle": 13.5,
+    "mouseLeanShiftX": 46.0,
+    "solidShoulder": true,
+    "furTop": "#ECE0CE",
+    "furMid": "#F7EEDD",
+    "furLow": "#FCF6EA",
+    "furTip": "#FFFDF8",
+    "strokeColor": "#847062"
+  },
+  "shockFx": {
+    "x": 182.0,
+    "y": 112.0
+  },
+  "spine": {
+    "quadScale": 1.28,
+    "keyScale": 1.8,
+    "torsoCenter": [
+      236.0,
+      206.0
+    ],
+    "tail": {
+      "px": 91.0,
+      "py": 123.0,
+      "attach": [
+        166.0,
+        182.0
+      ]
+    },
+    "torso": {
+      "px": 94.0,
+      "py": 46.0
+    },
+    "headCalm": {
+      "px": 31.0,
+      "py": 104.0,
+      "attach": [
+        296.0,
+        198.0
+      ]
+    },
+    "headShock": {
+      "px": 57.0,
+      "py": 101.0,
+      "attach": [
+        296.0,
+        198.0
+      ]
+    },
+    "legBn": {
+      "px": 33.0,
+      "py": 26.0,
+      "attach": [
+        164.0,
+        240.0
+      ]
+    },
+    "legBf": {
+      "px": 26.0,
+      "py": 24.0,
+      "attach": [
+        212.0,
+        246.0
+      ]
+    },
+    "legFn": {
+      "px": 26.0,
+      "py": 24.0,
+      "attach": [
+        268.0,
+        242.0
+      ]
+    },
+    "legFf": {
+      "px": 26.0,
+      "py": 24.0,
+      "attach": [
+        292.0,
+        238.0
+      ]
+    }
+  }
+}

@@ -1,0 +1,21 @@
+# Build & runtime outputs
+*.exe
+*.pdb
+*.log
+error.log
+output/
+release/
+
+# Local user saves & personal settings (never commit personal data)
+gacha_save.json
+key_stats.json
+settings.ini
+*.bak
+*.tmp
+
+# Unrelated local docs / generated exports
+docs/*.pdf
+
+# OS & editor temp files
+.DS_Store
+Thumbs.db

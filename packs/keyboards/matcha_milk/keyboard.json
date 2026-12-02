@@ -1,0 +1,21 @@
+{
+  "id": "matcha_milk",
+  "name": "抹茶奶霜绿",
+  "order": 3,
+  "baseFill": "#4F5D4E",
+  "baseStroke": "#394438",
+  "wellFill": "#657563",
+  "keyBg": "#F4F7EE",
+  "keyBorder": "#BAC4B0",
+  "accentBg": "#A5C48B",
+  "accentBorder": "#799860",
+  "litBg": "#C9E89C",
+  "litBorder": "#6E9E3C",
+  "glowColor": "#9ED668",
+  "textColor": "#3F4B3B",
+  "accentTextColor": "#2C3828",
+  "litTextColor": "#24301E",
+  "popupBg": "#F6FAF0",
+  "popupBorder": "#7D9473",
+  "popupText": "#32402E"
+}
