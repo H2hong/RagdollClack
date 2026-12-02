@@ -390,6 +390,7 @@ namespace RagdollClack
                         ApplyCatPack(agou, saveSetting: false);
 
                         // Capture zoomable PhotoEyedropperWindow at 2.6x zoom with live 11x11 pixel loupe!
+                        agou.EnsureFullLoaded();
                         var sampleBmp = new FormatConvertedBitmap(agou.HeadOpen, PixelFormats.Bgra32, null, 0);
                         sampleBmp.Freeze();
                         var edTheme = new ControlCenterTheme(_settings.UseDayTheme, _settings.WindowTransparency);

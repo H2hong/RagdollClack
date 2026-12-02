@@ -951,6 +951,13 @@ namespace RagdollClack
             CloseBoxReveal(false);
             _dropOverlay.Visibility = Visibility.Collapsed;
             if (IsVisible) Hide();
+            if (_contentHost != null) _contentHost.Children.Clear();
+            _wardrobe = null;
+            _gachaTodayTxt = null;
+            _gachaTotalTxt = null;
+            _gachaBoxCountTxt = null;
+            _gachaChargeTxt = null;
+            _gachaChargeFill = null;
         }
 
         private TextBlock FooterText(string text)
@@ -1963,7 +1970,7 @@ namespace RagdollClack
             var thumbCanvas = new Canvas { Width = 46, Height = 46 };
             var bodyThumb = new Image
             {
-                Source = cat.BackBody,
+                Source = cat.ThumbBackBody ?? cat.BackBody,
                 Width = thumbSz,
                 Height = thumbSz,
                 Stretch = Stretch.Uniform
@@ -1972,7 +1979,7 @@ namespace RagdollClack
             Canvas.SetTop(bodyThumb, thumbTop);
             var headThumb = new Image
             {
-                Source = cat.HeadHappy ?? cat.HeadBlink ?? cat.HeadOpen,
+                Source = cat.ThumbHead ?? cat.HeadHappy ?? cat.HeadBlink ?? cat.HeadOpen,
                 Width = thumbSz,
                 Height = thumbSz,
                 Stretch = Stretch.Uniform
@@ -2002,8 +2009,8 @@ namespace RagdollClack
                 Margin = new Thickness(0, 0, isCustom ? 16 : 0, 0)
             });
             string animTag = cat.HasCustomClips
-                ? (cat.SpineRig != null ? "整段动画 + 骨骼" : "整段自定义动画")
-                : (cat.SpineRig != null ? "60FPS 骨骼动画" : "基础交互包");
+                ? (cat.HasSpineManifest ? "整段动画 + 骨骼" : "整段自定义动画")
+                : (cat.HasSpineManifest ? "60FPS 骨骼动画" : "基础交互包");
             info.Children.Add(new TextBlock
             {
                 Text = animTag,

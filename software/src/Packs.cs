@@ -117,7 +117,11 @@ namespace RagdollClack
         public double ShockFxX = 128.0;
         public double ShockFxY = 118.0;
 
-        // Core required interactive seated sprites (live eyes, typing paws, mouse lean)
+        // Lightweight 160px thumbnails for Control Center cards (sharp even at 200% HiDPI, ~16x less RAM)
+        public BitmapImage ThumbBackBody;
+        public BitmapImage ThumbHead;
+
+        // Core required interactive seated sprites (loaded on demand at full original resolution)
         public BitmapImage BackBody;
         public BitmapImage HeadOpen;
         public BitmapImage HeadBlink;
@@ -127,17 +131,69 @@ namespace RagdollClack
         public BitmapImage PawLeft;
         public BitmapImage PawRight;
 
-        // Optional direct clip animations (PNG sequence folder / transparent GIF / sprite sheet)
+        // Optional direct clip animations (lazy-loaded on demand when switching/petting)
         public AnimClip LeaveAnim;
         public AnimClip EnterAnim;
         public AnimClip PetAnim;
 
-        // Optional 60 FPS Spine-2D skeletal handover rig (backward compatible)
+        // Optional 60 FPS Spine-2D skeletal handover rig (lazy-loaded during handover, released after)
         public SpineCatRig SpineRig;
+
+        // Lightweight manifest flags & configs for lazy loading
+        public bool HasSpineManifest;
+        public bool HasLeaveClip;
+        public bool HasEnterClip;
+        public bool HasPetClip;
+        internal Dictionary<string, object> SpineManifest;
+        internal Dictionary<string, object> AnimsManifest;
+
+        public bool IsFullLoaded
+        {
+            get { return BackBody != null && HeadOpen != null && PawLeft != null && PawRight != null; }
+        }
 
         public bool HasCustomClips
         {
-            get { return LeaveAnim != null || EnterAnim != null || PetAnim != null; }
+            get { return HasLeaveClip || HasEnterClip || HasPetClip || LeaveAnim != null || EnterAnim != null || PetAnim != null; }
+        }
+
+        public void EnsureFullLoaded()
+        {
+            if (IsFullLoaded || string.IsNullOrEmpty(DirPath)) return;
+            PackManager.LoadCatFullSprites(this);
+        }
+
+        public void EnsureHandoverLoaded()
+        {
+            if (string.IsNullOrEmpty(DirPath)) return;
+            PackManager.LoadCatHandoverAssets(this);
+        }
+
+        public void EnsurePetAnimLoaded()
+        {
+            if (string.IsNullOrEmpty(DirPath) || !HasPetClip || PetAnim != null) return;
+            PackManager.LoadCatPetAnim(this);
+        }
+
+        public void UnloadHandoverAssets()
+        {
+            SpineRig = null;
+            LeaveAnim = null;
+            EnterAnim = null;
+        }
+
+        public void UnloadHeavyAssets()
+        {
+            BackBody = null;
+            HeadOpen = null;
+            HeadBlink = null;
+            HeadHappy = null;
+            PawLeft = null;
+            PawRight = null;
+            SpineRig = null;
+            LeaveAnim = null;
+            EnterAnim = null;
+            PetAnim = null;
         }
     }
 
@@ -333,16 +389,93 @@ namespace RagdollClack
             return lib;
         }
 
-        private static BitmapImage TryLoadBmp(string path)
+        private static BitmapImage TryLoadBmp(string path, int decodePixelWidth = 0)
         {
             if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
             var bmp = new BitmapImage();
             bmp.BeginInit();
             bmp.UriSource = new Uri(path, UriKind.Absolute);
+            if (decodePixelWidth > 0) bmp.DecodePixelWidth = decodePixelWidth;
             bmp.CacheOption = BitmapCacheOption.OnLoad;
             bmp.EndInit();
             bmp.Freeze();
             return bmp;
+        }
+
+        internal static void LoadCatFullSprites(CatPack p)
+        {
+            if (p == null || string.IsNullOrEmpty(p.DirPath) || p.IsFullLoaded) return;
+            string dir = p.DirPath;
+            var backBody = TryLoadBmp(Path.Combine(dir, "back_body.png"));
+            var headOpen = TryLoadBmp(Path.Combine(dir, "head_open.png"));
+            var pawL = TryLoadBmp(Path.Combine(dir, "paw_left.png"));
+            var pawR = TryLoadBmp(Path.Combine(dir, "paw_right.png"));
+            if (backBody == null || headOpen == null || pawL == null || pawR == null) return;
+
+            var rawBlink = TryLoadBmp(Path.Combine(dir, "head_blink.png"));
+            var rawHappy = TryLoadBmp(Path.Combine(dir, "head_happy.png"));
+            p.BackBody = backBody;
+            p.HeadOpen = headOpen;
+            p.HeadBlink = rawBlink ?? headOpen;
+            p.HeadHappy = rawHappy ?? p.HeadBlink;
+            p.HasCustomBlink = (rawBlink != null);
+            p.HasCustomHappy = (rawHappy != null);
+            p.PawLeft = pawL;
+            p.PawRight = pawR;
+        }
+
+        internal static void LoadCatHandoverAssets(CatPack p)
+        {
+            if (p == null || string.IsNullOrEmpty(p.DirPath)) return;
+            if (p.HasLeaveClip && p.LeaveAnim == null)
+                p.LeaveAnim = TryLoadAnimClip(p.DirPath, p.AnimsManifest, "leave", 24.0, false);
+            if (p.HasEnterClip && p.EnterAnim == null)
+                p.EnterAnim = TryLoadAnimClip(p.DirPath, p.AnimsManifest, "enter", 24.0, false);
+            if (p.HasSpineManifest && p.SpineRig == null && p.SpineManifest != null)
+            {
+                string spineDir = Path.Combine(p.DirPath, "spine");
+                if (Directory.Exists(spineDir))
+                    p.SpineRig = TryLoadSpineRig(spineDir, p.SpineManifest);
+            }
+        }
+
+        internal static void LoadCatPetAnim(CatPack p)
+        {
+            if (p == null || string.IsNullOrEmpty(p.DirPath) || !p.HasPetClip || p.PetAnim != null) return;
+            p.PetAnim = TryLoadAnimClip(p.DirPath, p.AnimsManifest, "pet", 16.0, true);
+        }
+
+        private static bool HasAnimClipAvailable(string catDir, Dictionary<string, object> animsObj, string slot)
+        {
+            try
+            {
+                var cfg = GetDict(animsObj, slot);
+                string sheetRel = GetStr(cfg, "sheet", null);
+                int sheetFrames = GetInt(cfg, "frames", 0);
+                if (!string.IsNullOrEmpty(sheetRel) && sheetFrames > 0)
+                {
+                    string sheetPath = ResolvePackPath(catDir, sheetRel);
+                    if (!string.IsNullOrEmpty(sheetPath) && File.Exists(sheetPath)) return true;
+                }
+                string customPathRel = GetStr(cfg, "path", null);
+                if (!string.IsNullOrEmpty(customPathRel))
+                {
+                    string customPath = ResolvePackPath(catDir, customPathRel);
+                    if (!string.IsNullOrEmpty(customPath) && (File.Exists(customPath) || Directory.Exists(customPath))) return true;
+                }
+                string animsRoot = Path.Combine(catDir, "anims");
+                if (Directory.Exists(animsRoot))
+                {
+                    if (File.Exists(Path.Combine(animsRoot, slot + ".gif"))) return true;
+                    string sub = Path.Combine(animsRoot, slot);
+                    if (Directory.Exists(sub))
+                    {
+                        if (Directory.GetFiles(sub, "*.png").Length > 0 || Directory.GetFiles(sub, "*.gif").Length > 0) return true;
+                    }
+                }
+            }
+            catch { }
+            return false;
         }
 
         private static CatPack TryLoadCat(string dir)
@@ -354,16 +487,19 @@ namespace RagdollClack
                 var d = Json.Deserialize<Dictionary<string, object>>(File.ReadAllText(manifestPath, Encoding.UTF8));
                 if (d == null) return null;
 
-                var backBody = TryLoadBmp(Path.Combine(dir, "back_body.png"));
-                var headOpen = TryLoadBmp(Path.Combine(dir, "head_open.png"));
-                var pawL = TryLoadBmp(Path.Combine(dir, "paw_left.png"));
-                var pawR = TryLoadBmp(Path.Combine(dir, "paw_right.png"));
-                if (backBody == null || headOpen == null || pawL == null || pawR == null) return null;
+                string backPath = Path.Combine(dir, "back_body.png");
+                string openPath = Path.Combine(dir, "head_open.png");
+                string blinkPath = Path.Combine(dir, "head_blink.png");
+                string happyPath = Path.Combine(dir, "head_happy.png");
+                string pawLPath = Path.Combine(dir, "paw_left.png");
+                string pawRPath = Path.Combine(dir, "paw_right.png");
+                if (!File.Exists(backPath) || !File.Exists(openPath) || !File.Exists(pawLPath) || !File.Exists(pawRPath)) return null;
 
-                var rawBlink = TryLoadBmp(Path.Combine(dir, "head_blink.png"));
-                var rawHappy = TryLoadBmp(Path.Combine(dir, "head_happy.png"));
-                var headBlink = rawBlink ?? headOpen;
-                var headHappy = rawHappy ?? headBlink;
+                // Decode ONLY lightweight 160px thumbnails at scan time; full-res sprites & spine load on demand!
+                var thumbBack = TryLoadBmp(backPath, 160);
+                string thumbHeadPath = File.Exists(happyPath) ? happyPath : (File.Exists(blinkPath) ? blinkPath : openPath);
+                var thumbHead = TryLoadBmp(thumbHeadPath, 160);
+                if (thumbBack == null || thumbHead == null) return null;
 
                 var p = new CatPack
                 {
@@ -372,14 +508,10 @@ namespace RagdollClack
                     Order = GetInt(d, "order", 100),
                     DirPath = dir,
                     Scale = GetDbl(d, "scale", 1.0),
-                    BackBody = backBody,
-                    HeadOpen = headOpen,
-                    HeadBlink = headBlink,
-                    HeadHappy = headHappy,
-                    HasCustomBlink = (rawBlink != null),
-                    HasCustomHappy = (rawHappy != null),
-                    PawLeft = pawL,
-                    PawRight = pawR
+                    ThumbBackBody = thumbBack,
+                    ThumbHead = thumbHead,
+                    HasCustomBlink = File.Exists(blinkPath),
+                    HasCustomHappy = File.Exists(happyPath)
                 };
 
                 var eyesObj = GetDict(d, "eyes");
@@ -427,17 +559,19 @@ namespace RagdollClack
                     p.ShockFxY = GetDbl(shockObj, "y", p.ShockFxY);
                 }
 
-                // Direct clip animations (PNG sequence folder / transparent GIF / sprite sheet)
+                // Record animation & spine manifests without decoding heavy PNG/GIF/bone frames until needed!
                 var animsObj = GetDict(d, "anims");
-                p.LeaveAnim = TryLoadAnimClip(dir, animsObj, "leave", 24.0, false);
-                p.EnterAnim = TryLoadAnimClip(dir, animsObj, "enter", 24.0, false);
-                p.PetAnim = TryLoadAnimClip(dir, animsObj, "pet", 16.0, true);
+                p.AnimsManifest = animsObj;
+                p.HasLeaveClip = HasAnimClipAvailable(dir, animsObj, "leave");
+                p.HasEnterClip = HasAnimClipAvailable(dir, animsObj, "enter");
+                p.HasPetClip = HasAnimClipAvailable(dir, animsObj, "pet");
 
                 var spineObj = GetDict(d, "spine");
                 string spineDir = Path.Combine(dir, "spine");
                 if (spineObj != null && Directory.Exists(spineDir))
                 {
-                    p.SpineRig = TryLoadSpineRig(spineDir, spineObj);
+                    p.HasSpineManifest = true;
+                    p.SpineManifest = spineObj;
                 }
 
                 return p;

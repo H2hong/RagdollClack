@@ -84,6 +84,7 @@ namespace RagdollClack
         public double CenterY;
         public double BaseTop;
         public double GlowLevel; // 0..1
+        public double LastRenderedGlow = -1.0;
         public bool IsHeld;
     }
 
@@ -131,6 +132,55 @@ namespace RagdollClack
         public MatrixTransform AccessoryMotion;
         public Point AccessoryRestPivot;
         public double AccessoryRestAngle;
+
+        // Reusable WPF path geometry & dirty-check cache (zero per-frame geometry allocation!)
+        internal PathGeometry FillGeo;
+        internal PathFigure FillFig;
+        internal BezierSegment FillOuterSeg;
+        internal LineSegment FillWristSeg;
+        internal BezierSegment FillInnerSeg;
+        internal PathGeometry StrokeGeo;
+        internal PathFigure StrokeOutFig;
+        internal BezierSegment StrokeOutSeg;
+        internal PathFigure StrokeInFig;
+        internal BezierSegment StrokeInSeg;
+        internal double LastSx = double.NaN;
+        internal double LastSy;
+        internal double LastPx;
+        internal double LastPy;
+        internal double LastPawW;
+        internal double LastPawH;
+
+        public void InvalidateArmCache()
+        {
+            LastSx = double.NaN;
+        }
+
+        public void EnsureArmGeometries()
+        {
+            if (FillGeo != null) return;
+            FillOuterSeg = new BezierSegment();
+            FillWristSeg = new LineSegment();
+            FillInnerSeg = new BezierSegment();
+            FillFig = new PathFigure { IsClosed = true };
+            FillFig.Segments.Add(FillOuterSeg);
+            FillFig.Segments.Add(FillWristSeg);
+            FillFig.Segments.Add(FillInnerSeg);
+            FillGeo = new PathGeometry();
+            FillGeo.Figures.Add(FillFig);
+            if (ArmFillPath != null) ArmFillPath.Data = FillGeo;
+
+            StrokeOutSeg = new BezierSegment();
+            StrokeOutFig = new PathFigure { IsClosed = false };
+            StrokeOutFig.Segments.Add(StrokeOutSeg);
+            StrokeInSeg = new BezierSegment();
+            StrokeInFig = new PathFigure { IsClosed = false };
+            StrokeInFig.Segments.Add(StrokeInSeg);
+            StrokeGeo = new PathGeometry();
+            StrokeGeo.Figures.Add(StrokeOutFig);
+            StrokeGeo.Figures.Add(StrokeInFig);
+            if (ArmStrokePath != null) ArmStrokePath.Data = StrokeGeo;
+        }
 
         public void UpdateAccessoryMotion()
         {
@@ -344,6 +394,27 @@ namespace RagdollClack
         private readonly int _selfProcessId = Process.GetCurrentProcess().Id;
         private bool _fullscreenHidden = false;
         private double _fullscreenPollAge = 0.0;
+        private double _lastActivitySec = 0.0;
+        private bool _isIdleFps = false;
+        private int _currentTimerMs = 16;
+        private double _lastMouseVisX = double.NaN;
+        private double _lastMouseVisY = double.NaN;
+        private static readonly DropShadowEffect PopupShadow = CreateFrozenPopupShadow();
+        private static readonly FontFamily PopupFont = new FontFamily("Microsoft YaHei UI, Segoe UI");
+
+        private static DropShadowEffect CreateFrozenPopupShadow()
+        {
+            var e = new DropShadowEffect
+            {
+                Color = Colors.Black,
+                BlurRadius = 8,
+                ShadowDepth = 3,
+                Opacity = 0.2
+            };
+            e.Freeze();
+            return e;
+        }
+
         private bool HasDesktopSurface { get { return !_settings.BackgroundMode && !_dodgeHidden && !_fullscreenHidden && IsVisible; } }
         private long _lastHookZoomTick = 0;
 
@@ -956,9 +1027,10 @@ namespace RagdollClack
                 InstallHooks();
             }
 
+            _currentTimerMs = _settings.BackgroundMode && !_selfTest ? 500 : 16;
             _timer = new DispatcherTimer(DispatcherPriority.Render)
             {
-                Interval = TimeSpan.FromMilliseconds(_settings.BackgroundMode && !_selfTest ? 100 : 16)
+                Interval = TimeSpan.FromMilliseconds(_currentTimerMs)
             };
             _timer.Tick += OnTick;
             _timer.Start();
@@ -1176,6 +1248,23 @@ namespace RagdollClack
             double px = LimitPawReach(rig.CurX, sx, arms);
             double py = rig.CurY - rig.ArcLift;
 
+            if (!double.IsNaN(rig.LastSx)
+                && Math.Abs(sx - rig.LastSx) < 0.01
+                && Math.Abs(sy - rig.LastSy) < 0.01
+                && Math.Abs(px - rig.LastPx) < 0.01
+                && Math.Abs(py - rig.LastPy) < 0.01
+                && Math.Abs(pawWidth - rig.LastPawW) < 0.01
+                && Math.Abs(pawHeight - rig.LastPawH) < 0.01)
+            {
+                return;
+            }
+            rig.LastSx = sx;
+            rig.LastSy = sy;
+            rig.LastPx = px;
+            rig.LastPy = py;
+            rig.LastPawW = pawWidth;
+            rig.LastPawH = pawHeight;
+
             double dx = px - sx;
             double dy = py - sy;
             double len = Math.Max(24.0, Math.Sqrt(dx * dx + dy * dy));
@@ -1216,22 +1305,24 @@ namespace RagdollClack
                 sIn.X + (wIn.X - sIn.X) * 0.72 + nx * outSign * arms.InnerCurveEnd,
                 sIn.Y + (wIn.Y - sIn.Y) * 0.72 + ny * outSign * arms.InnerCurveEnd);
 
-            var fillFig = new PathFigure { StartPoint = sOut, IsClosed = true };
-            fillFig.Segments.Add(new BezierSegment(cOut1, cOut2, wOut, true));
-            fillFig.Segments.Add(new LineSegment(wIn, true));
-            fillFig.Segments.Add(new BezierSegment(cIn2, cIn1, sIn, true));
-            var fillGeo = new PathGeometry();
-            fillGeo.Figures.Add(fillFig);
-            rig.ArmFillPath.Data = fillGeo;
+            rig.EnsureArmGeometries();
+            rig.FillFig.StartPoint = sOut;
+            rig.FillOuterSeg.Point1 = cOut1;
+            rig.FillOuterSeg.Point2 = cOut2;
+            rig.FillOuterSeg.Point3 = wOut;
+            rig.FillWristSeg.Point = wIn;
+            rig.FillInnerSeg.Point1 = cIn2;
+            rig.FillInnerSeg.Point2 = cIn1;
+            rig.FillInnerSeg.Point3 = sIn;
 
-            var strokeGeo = new PathGeometry();
-            var figOut = new PathFigure { StartPoint = sOut, IsClosed = false };
-            figOut.Segments.Add(new BezierSegment(cOut1, cOut2, wOut, true));
-            var figIn = new PathFigure { StartPoint = sIn, IsClosed = false };
-            figIn.Segments.Add(new BezierSegment(cIn1, cIn2, wIn, true));
-            strokeGeo.Figures.Add(figOut);
-            strokeGeo.Figures.Add(figIn);
-            rig.ArmStrokePath.Data = strokeGeo;
+            rig.StrokeOutFig.StartPoint = sOut;
+            rig.StrokeOutSeg.Point1 = cOut1;
+            rig.StrokeOutSeg.Point2 = cOut2;
+            rig.StrokeOutSeg.Point3 = wOut;
+            rig.StrokeInFig.StartPoint = sIn;
+            rig.StrokeInSeg.Point1 = cIn1;
+            rig.StrokeInSeg.Point2 = cIn2;
+            rig.StrokeInSeg.Point3 = wIn;
 
             rig.PawCapRotate.Angle = PawAngle(dx, dy);
             rig.PawCapRotate.CenterX = pawWidth * 0.5;
@@ -1876,8 +1967,16 @@ namespace RagdollClack
             };
         }
 
-        private void PositionMouseVisual(double cx, double cy)
+        private void PositionMouseVisual(double cx, double cy, bool force = false)
         {
+            if (!force && !double.IsNaN(_lastMouseVisX)
+                && Math.Abs(cx - _lastMouseVisX) < 0.01
+                && Math.Abs(cy - _lastMouseVisY) < 0.01)
+            {
+                return;
+            }
+            _lastMouseVisX = cx;
+            _lastMouseVisY = cy;
             double left = cx - _mouseSpriteW * 0.5;
             double top = cy - _mouseSpriteH * 0.5;
             Canvas.SetLeft(_mouseShadow, left - 1);
@@ -1939,7 +2038,8 @@ namespace RagdollClack
                 _packLib.Mice.Add(_activeMouse);
             }
 
-            // Initial sprite references for visual tree construction
+            // Lazy-load full-resolution sprites ONLY for the active cat!
+            _activeCat.EnsureFullLoaded();
             _imgBackBody = _activeCat.BackBody;
             _imgHeadOpen = _activeCat.HeadOpen;
             _imgHeadBlink = _activeCat.HeadBlink;
@@ -1955,6 +2055,8 @@ namespace RagdollClack
         private void ApplyCatPack(CatPack cat, bool saveSetting)
         {
             if (cat == null) return;
+            var prevCat = _activeCat;
+            cat.EnsureFullLoaded();
             _activeCat = cat;
             _settings.CatBreed = cat.Id;
 
@@ -2027,8 +2129,14 @@ namespace RagdollClack
 
             _leftPaw.CurX = _leftPaw.RestX; _leftPaw.CurY = _leftPaw.RestY;
             _rightPaw.CurX = _rightPaw.RestX; _rightPaw.CurY = _rightPaw.RestY;
+            _leftPaw.InvalidateArmCache();
+            _rightPaw.InvalidateArmCache();
             UpdateArmGeometry(_leftPaw);
             UpdateArmGeometry(_rightPaw);
+            if (prevCat != null && prevCat != cat && prevCat != _switchOutgoingCat && prevCat != _switchTargetCat)
+            {
+                prevCat.UnloadHeavyAssets();
+            }
 
             // Auto-position fallback startled facial overlay & red '!' from eye/shock coordinates
             double lx = eyes.Left.Cx, ly = eyes.Left.Cy;
@@ -2231,6 +2339,7 @@ namespace RagdollClack
 
         internal static Canvas BuildRestingCatPreview(CatPack cat)
         {
+            if (cat != null) cat.EnsureFullLoaded();
             var scene = new Canvas { Width = 640, Height = 640, IsHitTestVisible = false };
             var body = new Image { Source = cat.BackBody, Width = 640, Height = 640, RenderTransform = CatPreviewScale(cat) };
             RenderOptions.SetBitmapScalingMode(body, BitmapScalingMode.HighQuality);
@@ -2326,7 +2435,7 @@ namespace RagdollClack
             }
             for (int i = 0; i < _allKeys.Count; i++)
             {
-                UpdateKeyVisual(_allKeys[i]);
+                UpdateKeyVisual(_allKeys[i], force: true);
             }
 
             UpdateMenuCheckmarks();
@@ -2360,7 +2469,7 @@ namespace RagdollClack
             _mousePosY = _mousePadCenterY;
             _mouseTargetX = _mousePadCenterX;
             _mouseTargetY = _mousePadCenterY;
-            PositionMouseVisual(_mousePosX, _mousePosY);
+            PositionMouseVisual(_mousePosX, _mousePosY, force: true);
 
             UpdateMenuCheckmarks();
             if (saveSetting) _settings.Save();
@@ -2435,6 +2544,10 @@ namespace RagdollClack
         private void StartSwitchTransition(CatPack targetCat)
         {
             if (targetCat == null) return;
+            MarkUserActivity();
+            if (_activeCat != null) _activeCat.EnsureHandoverLoaded();
+            targetCat.EnsureFullLoaded();
+            targetCat.EnsureHandoverLoaded();
             _switchActive = true;
             _switchElapsed = 0;
             _switchOutgoingCat = _activeCat;
@@ -2850,11 +2963,14 @@ namespace RagdollClack
 
         private void FinishSwitchTransition()
         {
+            var outgoing = _switchOutgoingCat;
             if (_switchTargetCat != null && _switchTargetCat != _activeCat)
                 ApplyCatPack(_switchTargetCat, saveSetting: true);
             _switchActive = false;
             _switchOutgoingCat = null;
             _switchTargetCat = null;
+            if (outgoing != null && outgoing != _activeCat) outgoing.UnloadHeavyAssets();
+            if (_activeCat != null) _activeCat.UnloadHandoverAssets();
             _spineHandoverView.Reset();
             _spineHandoverView.Visibility = Visibility.Collapsed;
             _clipAnimImg.Visibility = Visibility.Collapsed;
@@ -2939,11 +3055,25 @@ namespace RagdollClack
             }
         }
 
+        private void MarkUserActivity()
+        {
+            _lastActivitySec = _clock.Elapsed.TotalSeconds;
+            if (_isIdleFps)
+            {
+                _isIdleFps = false;
+                UpdateTimerInterval();
+            }
+        }
+
         private void UpdateTimerInterval()
         {
             if (_timer == null) return;
-            int ms = _selfTest ? 16 : (_settings.BackgroundMode ? 100 : (_fullscreenHidden ? 250 : 16));
-            _timer.Interval = TimeSpan.FromMilliseconds(ms);
+            int ms = _selfTest ? 16 : (_settings.BackgroundMode ? 500 : (_fullscreenHidden ? 250 : (_isIdleFps ? 33 : 16)));
+            if (ms != _currentTimerMs)
+            {
+                _currentTimerMs = ms;
+                _timer.Interval = TimeSpan.FromMilliseconds(ms);
+            }
         }
 
         internal void HandleExternalWakeup()
@@ -3539,6 +3669,8 @@ namespace RagdollClack
         internal void TriggerPet(bool playSound)
         {
             if (!HasDesktopSurface && !_selfTest) return;
+            MarkUserActivity();
+            if (_activeCat != null && _activeCat.HasPetClip) _activeCat.EnsurePetAnimLoaded();
             if (_petTimer <= 0.05) _petAnimElapsed = 0;
             _petTimer = 1.65;
             _mouseActive = false;
@@ -3592,6 +3724,7 @@ namespace RagdollClack
             if (_settings.Paused) return;
 
             // True physical press vs OS key-repeat while holding the key down
+            MarkUserActivity();
             _eyeInputIdleTimer = 2.4;
             _eyeInputFromKeyboard = true;
             _idleGlanceActive = false;
@@ -3688,6 +3821,7 @@ namespace RagdollClack
 
         private void HandleGlobalKeyUp(int vkCode)
         {
+            MarkUserActivity();
             _heldVks.Remove(vkCode);
             KeyDef key;
             if (_vkToKey.TryGetValue(vkCode, out key))
@@ -3710,9 +3844,16 @@ namespace RagdollClack
             }
         }
 
-        private void UpdateKeyVisual(KeyDef k)
+        private void UpdateKeyVisual(KeyDef k, bool force = false)
         {
             if (k.Visual == null) return;
+            if (!force && k.LastRenderedGlow >= 0.0
+                && Math.Abs(k.GlowLevel - k.LastRenderedGlow) < 0.002
+                && (k.GlowLevel > 0.05) == (k.LastRenderedGlow > 0.05))
+            {
+                return;
+            }
+            k.LastRenderedGlow = k.GlowLevel;
             if (k.GlowLevel > 0.05)
             {
                 k.Visual.Background = _keyLitBg;
@@ -3755,7 +3896,7 @@ namespace RagdollClack
             var tb = new TextBlock
             {
                 Text = label,
-                FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI"),
+                FontFamily = PopupFont,
                 FontSize = label.Length > 2 ? 20 : 24,
                 FontWeight = FontWeights.Bold,
                 Foreground = _popupText,
@@ -3772,13 +3913,7 @@ namespace RagdollClack
                 Height = 46,
                 Padding = new Thickness(11, 0, 11, 0),
                 Child = tb,
-                Effect = new DropShadowEffect
-                {
-                    Color = Colors.Black,
-                    BlurRadius = 8,
-                    ShadowDepth = 3,
-                    Opacity = 0.2
-                }
+                Effect = PopupShadow
             };
             border.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             double bw = Math.Max(48, border.DesiredSize.Width);
@@ -3840,6 +3975,7 @@ namespace RagdollClack
             }
 
             if ((!HasDesktopSurface && !_selfTest) || _switchActive || _isDragging) return;
+            MarkUserActivity();
 
             double sw = Math.Max(1, SystemParameters.PrimaryScreenWidth);
             double sh = Math.Max(1, SystemParameters.PrimaryScreenHeight);
@@ -4216,6 +4352,27 @@ namespace RagdollClack
             UpdateArmGeometry(_leftPaw);
             UpdateArmGeometry(_rightPaw);
 
+            // Gentle adaptive FPS: hold 60 FPS during any motion, ease to smooth 30 FPS after 3s idle
+            if (!_selfTest)
+            {
+                bool hasMotion =
+                    _petTimer > 0 || _mouseActive || _popups.Count > 0 || _hearts.Count > 0 ||
+                    _leftPaw.ActiveTimer > 0 || _rightPaw.ActiveTimer > 0 ||
+                    _mouseLeftClickGlow > 0.01 || _mouseRightClickGlow > 0.01 ||
+                    _zoomBadgeTimer > 0 || _heldVks.Count > 0 ||
+                    Math.Abs(_bodyLeanAngle) > 0.08 || Math.Abs(_bodyLeanShiftX) > 0.08 ||
+                    Math.Abs(_mousePosX - _mouseTargetX) > 0.1 || Math.Abs(_mousePosY - _mouseTargetY) > 0.1 ||
+                    Math.Abs(_leftPaw.CurX - _leftPaw.TargetX) > 0.1 || Math.Abs(_leftPaw.CurY - _leftPaw.TargetY) > 0.1 ||
+                    Math.Abs(_rightPaw.CurX - _rightPaw.TargetX) > 0.1 || Math.Abs(_rightPaw.CurY - _rightPaw.TargetY) > 0.1 ||
+                    Math.Abs(_eyeLookX - _eyeTargetX) > 0.08 || Math.Abs(_eyeLookY - _eyeTargetY) > 0.08;
+                bool wantIdle = !hasMotion && (now - _lastActivitySec >= 3.0);
+                if (wantIdle != _isIdleFps)
+                {
+                    _isIdleFps = wantIdle;
+                    UpdateTimerInterval();
+                }
+            }
+
             // 9. Update floating keycap bubbles (long-pressed keys hover steadily until released!)
             for (int i = _popups.Count - 1; i >= 0; i--)
             {
@@ -4586,6 +4743,21 @@ namespace RagdollClack
         private bool _hasDust;
         private double _dustX, _dustY, _dustT, _dustOp;
 
+        private static readonly SolidColorBrush[] DustBrushes = BuildDustBrushes();
+
+        private static SolidColorBrush[] BuildDustBrushes()
+        {
+            var arr = new SolidColorBrush[32];
+            for (int i = 0; i < arr.Length; i++)
+            {
+                byte a = (byte)Math.Round(i * 255.0 / (arr.Length - 1));
+                var b = new SolidColorBrush(Color.FromArgb(a, 196, 185, 172));
+                b.Freeze();
+                arr[i] = b;
+            }
+            return arr;
+        }
+
         public SpineHandoverView()
         {
             RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
@@ -4634,7 +4806,8 @@ namespace RagdollClack
                     byte a = (byte)Math.Max(0, Math.Min(255, (1.0 - dp) * 0.52 * _dustOp * 255.0));
                     if (a > 2)
                     {
-                        dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(a, 196, 185, 172)), null, new Point(px, py), r, r);
+                        int bi = (a * (DustBrushes.Length - 1) + 127) / 255;
+                        dc.DrawEllipse(DustBrushes[bi], null, new Point(px, py), r, r);
                     }
                 }
             }
