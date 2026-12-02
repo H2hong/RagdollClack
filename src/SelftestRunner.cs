@@ -14,7 +14,7 @@ namespace RagdollClack
         {
             var testTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
             int step = 0;
-            string outDir = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "output", "selftest");
+            string outDir = System.IO.Path.Combine(AppPaths.InstallRootDir, "output", "selftest");
             Directory.CreateDirectory(outDir);
             _forceTestEyeLook = true;
 

@@ -82,11 +82,13 @@ build.bat
 
 ```text
 RagdollClack/
-├── build.bat                 # 一键编译脚本（调用系统自带 .NET 4.x csc.exe）
-├── src/                      # 全部 C# 源码（模块拆分清晰，0 外部依赖）
-├── assets/                   # 应用图标与交互音效
-├── packs/                    # 外置可扩展资源包（cats / keyboards / mice / gacha）
-├── docs/                     # 皮肤包制作规范与 AI 造猫参考素材
+├── build.bat                 # 一键编译脚本（同时产出根目录启动器与 software\RagdollClack.exe）
+├── src/                      # 全部 C# 源码（模块拆分清晰，0 外部依赖，含 Launcher.cs）
+├── software/                 # 程序与官方内置资源目录（升级时仅替换此处）
+│   ├── assets/               # 应用图标与交互音效
+│   ├── packs/                # 官方内置资源包（cats / keyboards / mice / gacha）
+│   └── docs/                 # 皮肤包制作规范与 AI 造猫参考素材
+├── data/                     # 个人数据目录（配置、盲盒存档、键鼠统计、自制/导入皮肤，升级永不覆盖）
 └── .github/workflows/        # GitHub Actions 自动编译与发版工作流
 ```
 

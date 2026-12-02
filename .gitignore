@@ -4,9 +4,14 @@
 *.log
 error.log
 output/
+software/output/
 release/
 
-# Local user saves & personal settings (never commit personal data)
+# User personal data inside data/ (keep ONLY data/README.txt in Git!)
+data/*
+!data/README.txt
+
+# Legacy root saves (if any)
 gacha_save.json
 key_stats.json
 settings.ini
@@ -14,7 +19,7 @@ settings.ini
 *.tmp
 
 # Unrelated local docs / generated exports
-docs/*.pdf
+*.pdf
 
 # OS & editor temp files
 .DS_Store
