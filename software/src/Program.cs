@@ -21,8 +21,8 @@ using Drawing = System.Drawing;
 [assembly: AssemblyCompany("RagdollClack")]
 [assembly: AssemblyProduct("RagdollClack")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 RagdollClack (MIT License)")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.1.1.0")]
+[assembly: AssemblyFileVersion("1.1.1.0")]
 
 namespace RagdollClack
 {
@@ -3291,7 +3291,7 @@ namespace RagdollClack
         internal void SetScale(double scale, bool anchorBottomCenter = false, bool showBadge = false)
         {
             RestoreDodgeHome(show: true);
-            scale = Math.Max(0.45, Math.Min(2.20, Math.Round(scale, 2)));
+            scale = Math.Max(0.30, Math.Min(2.20, Math.Round(scale, 2)));
             double oldBottom = Top + Height;
             double oldRight = Left + Width;
             double oldCenterX = Left + Width * 0.5;

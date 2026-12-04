@@ -265,7 +265,7 @@ namespace RagdollClack
                     case "MouseSkin": if (!string.IsNullOrEmpty(v)) s.MouseSkin = v; break;
                     case "HandoverAnimation": if (bool.TryParse(v, out b)) s.HandoverAnimation = b; break;
                     case "IdleSleep": if (bool.TryParse(v, out b)) s.IdleSleep = b; break;
-                    case "Scale": if (double.TryParse(v, out d) && d >= 0.45 && d <= 2.20) s.Scale = d; break;
+                    case "Scale": if (double.TryParse(v, out d) && d >= 0.30 && d <= 2.20) s.Scale = d; break;
                     case "Topmost": if (bool.TryParse(v, out b)) s.Topmost = b; break;
                     case "ControlCenterTheme": s.UseDayTheme = string.Equals(v, "Day", StringComparison.OrdinalIgnoreCase); break;
                     case "ControlCenterTransparency":

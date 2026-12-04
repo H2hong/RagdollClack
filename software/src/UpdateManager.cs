@@ -52,7 +52,7 @@ namespace RagdollClack
             get
             {
                 Version v = typeof(Program).Assembly.GetName().Version;
-                return v != null ? v.ToString(3) : "1.1.0";
+                return v != null ? v.ToString(3) : "1.1.1";
             }
         }
 

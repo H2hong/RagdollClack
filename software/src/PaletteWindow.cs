@@ -2662,7 +2662,7 @@ namespace RagdollClack
 
             // Quick preset buttons
             var presets = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(10, 0, 0, 0) };
-            double[] presetVals = { 0.75, 1.0, 1.25, 1.5 };
+            double[] presetVals = { 0.30, 0.75, 1.0, 1.25 };
             Slider slider = null;
             for (int i = 0; i < presetVals.Length; i++)
             {
@@ -2701,7 +2701,7 @@ namespace RagdollClack
             slider = new Slider
             {
                 Style = ControlCenterTheme.EditorStyle("AdjustmentSlider"),
-                Minimum = 0.45,
+                Minimum = 0.30,
                 Maximum = 2.20,
                 Value = _ownerPet.Settings.Scale,
                 SmallChange = 0.05,
