@@ -176,6 +176,29 @@ namespace RagdollClack
                     UpdateGachaHud();
                     SaveVisualShot(System.IO.Path.Combine(outDir, "gacha_08_behind_cat_wings.png"));
 
+                    // Verify Centered Bilateral GPU-Skinned Live Tail on BOTH Right & Left sides for Agou & Chenpi!
+                    ClearDesktopInputFeedback();
+                    _gacha.UnequipAllAccessories();
+                    WakeFromSleep(immediateSnap: true);
+                    ApplyCatPack(agou, saveSetting: false);
+                    if (_liveTailView != null) _liveTailView.SnapToSideAndPose(1.0, LiveTailMeshView.PoseClassicS);
+                    for (int i = 0; i < 4; i++) { _lastTime -= 0.02; OnTick(null, EventArgs.Empty); }
+                    SaveVisualShot(System.IO.Path.Combine(outDir, "tail_01_agou_right.png"));
+
+                    if (_liveTailView != null) _liveTailView.SnapToSideAndPose(-1.0, LiveTailMeshView.PoseClassicS);
+                    for (int i = 0; i < 4; i++) { _lastTime -= 0.02; OnTick(null, EventArgs.Empty); }
+                    SaveVisualShot(System.IO.Path.Combine(outDir, "tail_02_agou_left.png"));
+
+                    ApplyCatPack(chenpi, saveSetting: false);
+                    if (_liveTailView != null) _liveTailView.SnapToSideAndPose(1.0, LiveTailMeshView.PoseClassicS);
+                    for (int i = 0; i < 4; i++) { _lastTime -= 0.02; OnTick(null, EventArgs.Empty); }
+                    SaveVisualShot(System.IO.Path.Combine(outDir, "tail_03_chenpi_right.png"));
+
+                    if (_liveTailView != null) _liveTailView.SnapToSideAndPose(-1.0, LiveTailMeshView.PoseClassicS);
+                    for (int i = 0; i < 4; i++) { _lastTime -= 0.02; OnTick(null, EventArgs.Empty); }
+                    SaveVisualShot(System.IO.Path.Combine(outDir, "tail_04_chenpi_left.png"));
+                    if (_liveTailView != null) _liveTailView.SnapToSideAndPose(1.0, LiveTailMeshView.PoseClassicS);
+
                     // Verify Idle Lying-Down Sleep Pose for BOTH Agou & Chenpi (clean tucked paws + Zzz + accessories!)
                     ClearDesktopInputFeedback();
                     _gacha.UnequipAllAccessories();

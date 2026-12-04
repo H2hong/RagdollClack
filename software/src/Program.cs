@@ -333,6 +333,9 @@ namespace RagdollClack
         private double _bodyLeanShiftX = 0;  // Unified full-body weight shift X
         private double _breedScaleVal = 1.0;
 
+        // Z0: Centered GPU-skinned live tail + behind-body accessories + seated body
+        private readonly LiveTailMeshView _liveTailView;
+
         // Z3: Articulated IK Left & Right fluffy arms + paws
         private readonly Canvas _armsLayer;
         private readonly TranslateTransform _armsTranslate;
@@ -638,6 +641,9 @@ namespace RagdollClack
             RenderOptions.SetBitmapScalingMode(_backBodyImg, BitmapScalingMode.HighQuality);
             _behindBodyAccessoryLayer = new Canvas { Width = 640, Height = 640, RenderTransform = bodyTf, IsHitTestVisible = false };
             _behindBodyAccessoryLayer.SetBinding(OpacityProperty, new System.Windows.Data.Binding("Opacity") { Source = _backBodyImg });
+            _liveTailView = new LiveTailMeshView();
+            _liveTailView.SetBinding(OpacityProperty, new System.Windows.Data.Binding("Opacity") { Source = _backBodyImg });
+            _rootCanvas.Children.Add(_liveTailView);
             _rootCanvas.Children.Add(_behindBodyAccessoryLayer);
             _rootCanvas.Children.Add(_backBodyImg);
 
@@ -2146,7 +2152,7 @@ namespace RagdollClack
             _activeCat = cat;
             _settings.CatBreed = cat.Id;
 
-            _imgBackBody = cat.BackBody;
+            _imgBackBody = cat.HasLiveTail ? cat.BackBodyNoTail : cat.BackBody;
             _imgHeadOpen = cat.HeadOpen;
             _imgHeadBlink = cat.HeadBlink ?? cat.HeadOpen;
             _imgHeadHappy = cat.HeadHappy ?? _imgHeadBlink;
@@ -2162,6 +2168,10 @@ namespace RagdollClack
             _bodyBreedScale.ScaleY = _breedScaleVal;
             _headBreedScale.ScaleX = _breedScaleVal;
             _headBreedScale.ScaleY = _breedScaleVal;
+            if (_liveTailView != null)
+            {
+                _liveTailView.ConfigureForCat(cat.HasLiveTail ? cat.TailStraight : null, cat.Id, _breedScaleVal);
+            }
 
             // Rebuild live tracking eyes dynamically from CatPack's EyeSpec!
             var eyes = cat.Eyes ?? new CatEyesConfig();
@@ -4141,6 +4151,7 @@ namespace RagdollClack
             {
                 RecordGachaInput(isKey: true);
                 if (_keyStats != null) _keyStats.RecordKeyPress(vkCode);
+                if (_liveTailView != null && _liveTailView.HasTexture) _liveTailView.PulseTypingFlick(0.65);
             }
 
             if ((!HasDesktopSurface && !_selfTest) || _switchActive) return;
@@ -4907,16 +4918,28 @@ namespace RagdollClack
             _headTranslate.Y = headBobY;
             ApplySleepManeMask(sCurve);
 
-            // Refresh arm geometry with updated full-body lean & sleep shoulder coordinates!
+            // Refresh arm geometry & centered GPU-skinned live tail!
             UpdateArmGeometry(_leftPaw);
             UpdateArmGeometry(_rightPaw);
+            if (_liveTailView != null && _liveTailView.HasTexture)
+            {
+                _liveTailView.Step(
+                    dt, now,
+                    isPetting: _petTimer > 0,
+                    isDrowsy: _sleepPhase == IdleSleepPhase.Drowsy,
+                    sleepCurve: sCurve,
+                    bodyLeanX: _bodyLeanShiftX,
+                    bodyBreathY: -breath * 95.0,
+                    sleepBreathPhase: _sleepBreathPhase);
+            }
 
             // Gentle adaptive FPS: hold 60 FPS during any motion or sleep transition, ease to smooth 30 FPS when settled
             if (!_selfTest)
             {
                 bool sleepTransitioning = (_sleepBlend > 0.01 && _sleepBlend < 0.99) || Math.Abs(_drowsyNodY) > 0.2;
+                bool tailActive = _liveTailView != null && _liveTailView.HasTexture && (_sleepBlend < 0.99 || _liveTailView.IsActiveMotion);
                 bool hasMotion =
-                    sleepTransitioning ||
+                    sleepTransitioning || tailActive ||
                     _petTimer > 0 || _mouseActive || _popups.Count > 0 || _hearts.Count > 0 ||
                     _leftPaw.ActiveTimer > 0 || _rightPaw.ActiveTimer > 0 ||
                     _mouseLeftClickGlow > 0.01 || _mouseRightClickGlow > 0.01 ||

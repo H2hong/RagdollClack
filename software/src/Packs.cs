@@ -123,6 +123,9 @@ namespace RagdollClack
 
         // Core required interactive seated sprites (loaded on demand at full original resolution)
         public BitmapImage BackBody;
+        public BitmapImage BackBodyNoTail;
+        public BitmapImage TailStraight;
+        public bool HasLiveTail { get { return BackBodyNoTail != null && TailStraight != null; } }
         public BitmapImage HeadOpen;
         public BitmapImage HeadBlink;
         public BitmapImage HeadHappy;
@@ -185,6 +188,8 @@ namespace RagdollClack
         public void UnloadHeavyAssets()
         {
             BackBody = null;
+            BackBodyNoTail = null;
+            TailStraight = null;
             HeadOpen = null;
             HeadBlink = null;
             HeadHappy = null;
@@ -415,6 +420,8 @@ namespace RagdollClack
             var rawBlink = TryLoadBmp(Path.Combine(dir, "head_blink.png"));
             var rawHappy = TryLoadBmp(Path.Combine(dir, "head_happy.png"));
             p.BackBody = backBody;
+            p.BackBodyNoTail = TryLoadBmp(Path.Combine(dir, "back_body_notail.png"));
+            p.TailStraight = TryLoadBmp(Path.Combine(dir, "tail_straight.png"));
             p.HeadOpen = headOpen;
             p.HeadBlink = rawBlink ?? headOpen;
             p.HeadHappy = rawHappy ?? p.HeadBlink;
