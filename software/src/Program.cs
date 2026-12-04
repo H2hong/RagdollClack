@@ -335,6 +335,7 @@ namespace RagdollClack
 
         // Z0: Centered GPU-skinned live tail + behind-body accessories + seated body
         private readonly LiveTailMeshView _liveTailView;
+        private readonly LiveHeadEarMeshView _headEarMesh;
 
         // Z3: Articulated IK Left & Right fluffy arms + paws
         private readonly Canvas _armsLayer;
@@ -546,6 +547,11 @@ namespace RagdollClack
         private static readonly FontFamily SleepZzzFont = new FontFamily("Segoe Print, Comic Sans MS, Microsoft YaHei UI");
 
         internal bool IsSleepingOrDrowsy { get { return _manualSleep || _sleepPhase != IdleSleepPhase.Awake || _sleepBlend > 0.15; } }
+
+        // Typing Combo Focus state (fast typing -> alert perked ears + dilated pupils + livelier tail + soft focus sparks!)
+        private readonly Queue<double> _recentKeyTimes = new Queue<double>();
+        private double _comboFocusLevel = 0.0;
+        private double _focusSparkCooldown = 0.4;
 
         // Particles
         private readonly List<KeycapPopup> _popups = new List<KeycapPopup>();
@@ -779,6 +785,10 @@ namespace RagdollClack
             };
             RenderOptions.SetBitmapScalingMode(_headImg, BitmapScalingMode.HighQuality);
             _headGroup.Children.Add(_headImg);
+
+            // Live2D-style GPU ArtMesh ear deformer (strictly isolated to ears above eyes — zero face/accessory warp!)
+            _headEarMesh = new LiveHeadEarMeshView();
+            _headGroup.Children.Add(_headEarMesh);
 
             _autoHappyBlushLayer = new Canvas { Width = 640, Height = 640, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
             _headGroup.Children.Add(_autoHappyBlushLayer);
@@ -2172,6 +2182,12 @@ namespace RagdollClack
             {
                 _liveTailView.ConfigureForCat(cat.HasLiveTail ? cat.TailStraight : null, cat.Id, _breedScaleVal);
             }
+            if (_headEarMesh != null)
+            {
+                _headEarMesh.ConfigureForCat(cat, _imgHeadOpen, _imgHeadBlink, _imgHeadHappy);
+                _headEarMesh.Visibility = Visibility.Collapsed;
+                _headImg.Opacity = 1.0;
+            }
 
             // Rebuild live tracking eyes dynamically from CatPack's EyeSpec!
             var eyes = cat.Eyes ?? new CatEyesConfig();
@@ -3293,6 +3309,7 @@ namespace RagdollClack
             if (s <= 0.01)
             {
                 if (_headImg.OpacityMask != null) _headImg.OpacityMask = null;
+                if (_headEarMesh != null && _headEarMesh.OpacityMask != null) _headEarMesh.OpacityMask = null;
                 return;
             }
             if (_sleepManeMask == null)
@@ -3316,6 +3333,38 @@ namespace RagdollClack
             _sleepManeStopClear.Offset = 1.08 + (targetEnd - 1.08) * ease;
             if (_headImg.OpacityMask != _sleepManeMask)
                 _headImg.OpacityMask = _sleepManeMask;
+            if (_headEarMesh != null && _headEarMesh.OpacityMask != _sleepManeMask)
+                _headEarMesh.OpacityMask = _sleepManeMask;
+        }
+
+        private void SpawnFocusSpark()
+        {
+            string[] glyphs = { "✦", "♪", "✧" };
+            var tb = new TextBlock
+            {
+                Text = glyphs[_rng.Next(glyphs.Length)],
+                FontSize = 18 + _rng.Next(7),
+                FontWeight = FontWeights.Bold,
+                Foreground = FreezeBrush(new SolidColorBrush(Color.FromRgb(246, 186, 82))),
+                Effect = ZzzHaloShadow,
+                IsHitTestVisible = false
+            };
+            bool rightSide = (_rng.Next(2) == 0);
+            double x = rightSide ? (430 + _rng.NextDouble() * 85) : (120 + _rng.NextDouble() * 85);
+            double y = 74 + _rng.NextDouble() * 75;
+            Canvas.SetLeft(tb, x);
+            Canvas.SetTop(tb, y);
+            _effectsCanvas.Children.Add(tb);
+            _hearts.Add(new HeartParticle
+            {
+                Visual = tb,
+                X = x,
+                Y = y,
+                Vx = (rightSide ? 1 : -1) * (18 + _rng.NextDouble() * 20),
+                Vy = -(48 + _rng.NextDouble() * 30),
+                Age = 0,
+                Duration = 0.72 + _rng.NextDouble() * 0.25
+            });
         }
 
         private static readonly DropShadowEffect ZzzHaloShadow = CreateFrozenZzzHalo();
@@ -4151,7 +4200,14 @@ namespace RagdollClack
             {
                 RecordGachaInput(isKey: true);
                 if (_keyStats != null) _keyStats.RecordKeyPress(vkCode);
+                _recentKeyTimes.Enqueue(_clock.Elapsed.TotalSeconds);
                 if (_liveTailView != null && _liveTailView.HasTexture) _liveTailView.PulseTypingFlick(0.65);
+                if (_headEarMesh != null && _headEarMesh.IsReady)
+                {
+                    KeyDef kd;
+                    bool leftSide = _vkToKey.TryGetValue(vkCode, out kd) ? (kd.CenterX < 340.0) : (_rng.Next(2) == 0);
+                    _headEarMesh.PulseAcousticKey(leftSide);
+                }
             }
 
             if ((!HasDesktopSurface && !_selfTest) || _switchActive) return;
@@ -4813,10 +4869,12 @@ namespace RagdollClack
                 _headGroup.Opacity = 1.0;
                 bool hasBlink = (_activeCat != null && _activeCat.HasCustomBlink);
                 bool hasHappy = (_activeCat != null && _activeCat.HasCustomHappy);
+                int headExpr = 0; // 0=open, 1=blink, 2=happy
                 if (_petTimer > 0)
                 {
                     if (hasHappy)
                     {
+                        headExpr = 2;
                         _headImg.Source = _imgHeadHappy;
                         _liveEyesLayer.Visibility = Visibility.Hidden;
                         _autoBlinkLayer.Visibility = Visibility.Collapsed;
@@ -4836,6 +4894,7 @@ namespace RagdollClack
                 {
                     if (hasBlink)
                     {
+                        headExpr = 1;
                         _headImg.Source = _imgHeadBlink;
                         _liveEyesLayer.Visibility = Visibility.Hidden;
                         _autoBlinkLayer.Visibility = Visibility.Collapsed;
@@ -4858,6 +4917,49 @@ namespace RagdollClack
                     _autoBlinkLayer.Visibility = Visibility.Collapsed;
                     _autoHappyLidLayer.Visibility = Visibility.Collapsed;
                     _autoHappyBlushLayer.Visibility = Visibility.Collapsed;
+                }
+
+                // Update Typing Combo Focus (fast typing -> alert ears, slight pupil dilation, livelier tail & warm sparks!)
+                while (_recentKeyTimes.Count > 0 && (now - _recentKeyTimes.Peek()) > 2.4)
+                    _recentKeyTimes.Dequeue();
+                double kps = _recentKeyTimes.Count / 2.4;
+                double targetFocus = (_petTimer <= 0 && sCurve < 0.05 && !_drowsyEyesClosed && !_settings.Paused)
+                    ? Math.Max(0.0, Math.Min(1.0, (kps - 3.5) / 4.0))
+                    : 0.0;
+                double focusRate = targetFocus > _comboFocusLevel ? 5.2 : 2.3;
+                _comboFocusLevel += (targetFocus - _comboFocusLevel) * (1.0 - Math.Exp(-focusRate * dt));
+                if (_comboFocusLevel < 0.005) _comboFocusLevel = 0.0;
+                SetAllPupilScale(1.0 + _comboFocusLevel * 0.075);
+
+                if (_comboFocusLevel > 0.62)
+                {
+                    _focusSparkCooldown -= dt;
+                    if (_focusSparkCooldown <= 0.0)
+                    {
+                        SpawnFocusSpark();
+                        _focusSparkCooldown = 0.42 + _rng.NextDouble() * 0.35;
+                    }
+                }
+                else
+                {
+                    _focusSparkCooldown = 0.30;
+                }
+
+                // Step Live2D GPU Ear Mesh (single-ear twitches, airplane ears on pet/sleep, alert perk on Combo Focus!)
+                if (_headEarMesh != null && _headEarMesh.IsReady)
+                {
+                    _headEarMesh.SetExpression(headExpr);
+                    _headEarMesh.Step(dt, _petTimer > 0, _sleepPhase == IdleSleepPhase.Drowsy, sCurve, _comboFocusLevel);
+                    if (_headEarMesh.IsDeforming)
+                    {
+                        if (_headEarMesh.Visibility != Visibility.Visible) _headEarMesh.Visibility = Visibility.Visible;
+                        if (_headImg.Opacity > 0.0) _headImg.Opacity = 0.0;
+                    }
+                    else
+                    {
+                        if (_headEarMesh.Visibility != Visibility.Collapsed) _headEarMesh.Visibility = Visibility.Collapsed;
+                        if (_headImg.Opacity < 1.0) _headImg.Opacity = 1.0;
+                    }
                 }
             }
 
@@ -4905,8 +5007,9 @@ namespace RagdollClack
             _bodyTranslate.Y = 14.0 * sCurve;
 
             double sleepDropY = Math.Max(118.0, 382.0 - _activeEyeCy);
+            double comboGrooveY = Math.Sin(now * 14.0) * 2.2 * _comboFocusLevel * (1.0 - sCurve);
             double headTilt = _eyeLookX * 0.28 * (1.0 - sCurve) + _drowsyTilt * (1.0 - sCurve) + (_nextSleepTiltDeg + Math.Sin(_sleepBreathPhase) * 1.4) * sCurve;
-            double headBobY = -breath * (160.0 * (1.0 - sCurve) + 210.0 * sCurve) + _drowsyNodY * (1.0 - sCurve) + sleepDropY * sCurve;
+            double headBobY = -breath * (160.0 * (1.0 - sCurve) + 210.0 * sCurve) + _drowsyNodY * (1.0 - sCurve) + sleepDropY * sCurve + comboGrooveY;
             if (_petTimer > 0)
             {
                 headTilt = Math.Sin(now * 11.0) * 3.0;
@@ -4930,7 +5033,8 @@ namespace RagdollClack
                     sleepCurve: sCurve,
                     bodyLeanX: _bodyLeanShiftX,
                     bodyBreathY: -breath * 95.0,
-                    sleepBreathPhase: _sleepBreathPhase);
+                    sleepBreathPhase: _sleepBreathPhase,
+                    focusLevel: _comboFocusLevel);
             }
 
             // Gentle adaptive FPS: hold 60 FPS during any motion or sleep transition, ease to smooth 30 FPS when settled
@@ -4938,8 +5042,9 @@ namespace RagdollClack
             {
                 bool sleepTransitioning = (_sleepBlend > 0.01 && _sleepBlend < 0.99) || Math.Abs(_drowsyNodY) > 0.2;
                 bool tailActive = _liveTailView != null && _liveTailView.HasTexture && (_sleepBlend < 0.99 || _liveTailView.IsActiveMotion);
+                bool earActive = _headEarMesh != null && _headEarMesh.IsDeforming;
                 bool hasMotion =
-                    sleepTransitioning || tailActive ||
+                    sleepTransitioning || tailActive || earActive || _comboFocusLevel > 0.02 ||
                     _petTimer > 0 || _mouseActive || _popups.Count > 0 || _hearts.Count > 0 ||
                     _leftPaw.ActiveTimer > 0 || _rightPaw.ActiveTimer > 0 ||
                     _mouseLeftClickGlow > 0.01 || _mouseRightClickGlow > 0.01 ||

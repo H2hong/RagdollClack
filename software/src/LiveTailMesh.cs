@@ -266,13 +266,13 @@ namespace RagdollClack
         }
 
         public void Step(double dt, double nowSec, bool isPetting, bool isDrowsy, double sleepCurve,
-                         double bodyLeanX, double bodyBreathY, double sleepBreathPhase)
+                         double bodyLeanX, double bodyBreathY, double sleepBreathPhase, double focusLevel = 0.0)
         {
             if (!_hasTexture) return;
 
-            // 1. Advance dual incommensurate traveling wave clocks (never looks robotic or periodic!)
-            double speedA = isPetting ? 5.2 : (sleepCurve > 0.35 ? 1.15 : (isDrowsy ? 1.55 : 2.55));
-            double speedB = isPetting ? 3.1 : (sleepCurve > 0.35 ? 0.65 : (isDrowsy ? 0.90 : 1.48));
+            // 1. Advance dual incommensurate traveling wave clocks (speeds up lively during fast Combo Focus!)
+            double speedA = isPetting ? 5.2 : (sleepCurve > 0.35 ? 1.15 : (isDrowsy ? 1.55 : (2.55 + focusLevel * 2.1)));
+            double speedB = isPetting ? 3.1 : (sleepCurve > 0.35 ? 0.65 : (isDrowsy ? 0.90 : (1.48 + focusLevel * 1.1)));
             _wavePhaseA += dt * speedA;
             _wavePhaseB += dt * speedB;
 
@@ -336,9 +336,10 @@ namespace RagdollClack
             // 6. Compute per-bone target angles combining Pose + Cascaded Side + Traveling S-Waves + Whip Lag!
             double[] pose = sleepCurve > 0.15 ? PoseSleepDrape
                           : (isPetting ? PoseHappyHook
-                          : (isDrowsy ? PoseLazyLow : _activePose));
+                          : (isDrowsy ? PoseLazyLow
+                          : (focusLevel > 0.45 ? PosePerkyTall : _activePose)));
 
-            double waveAmp = isPetting ? 17.5 : (sleepCurve > 0.35 ? 2.6 : (isDrowsy ? 5.5 : 12.8));
+            double waveAmp = isPetting ? 17.5 : (sleepCurve > 0.35 ? 2.6 : (isDrowsy ? 5.5 : (12.8 + focusLevel * 5.2)));
 
             for (int b = 0; b < BoneCount; b++)
             {

@@ -176,6 +176,55 @@ namespace RagdollClack
                     UpdateGachaHud();
                     SaveVisualShot(System.IO.Path.Combine(outDir, "gacha_08_behind_cat_wings.png"));
 
+                    // Verify GPU ArtMesh Ear Physics (Single-Ear Twitch & Blissful Airplane Ears on Petting!)
+                    ClearDesktopInputFeedback();
+                    _gacha.UnequipAllAccessories();
+                    WakeFromSleep(immediateSnap: true);
+                    ApplyCatPack(agou, saveSetting: false);
+                    _petTimer = 0;
+                    if (_headEarMesh != null)
+                    {
+                        _headEarMesh.SetExpression(0);
+                        _headEarMesh.SnapEarAngles(-22.0, 0.0);
+                        _headEarMesh.Visibility = Visibility.Visible;
+                        _headImg.Opacity = 0.0;
+                    }
+                    SaveVisualShot(System.IO.Path.Combine(outDir, "ear_01_agou_twitch.png"));
+
+                    _gacha.EquipAccessory("acc_crown");
+                    ApplyCatPack(agou, saveSetting: false);
+                    TriggerPet(false);
+                    for (int i = 0; i < 4; i++) { _lastTime -= 0.02; OnTick(null, EventArgs.Empty); }
+                    if (_headEarMesh != null)
+                    {
+                        _headEarMesh.SetExpression(2);
+                        _headEarMesh.SnapEarAngles(-23.0, 23.0);
+                        _headEarMesh.Visibility = Visibility.Visible;
+                        _headImg.Opacity = 0.0;
+                    }
+                    SaveVisualShot(System.IO.Path.Combine(outDir, "ear_02_agou_airplane_pet.png"));
+
+                    _gacha.UnequipAllAccessories();
+                    ApplyCatPack(chenpi, saveSetting: false);
+                    TriggerPet(false);
+                    for (int i = 0; i < 4; i++) { _lastTime -= 0.02; OnTick(null, EventArgs.Empty); }
+                    if (_headEarMesh != null)
+                    {
+                        _headEarMesh.SetExpression(2);
+                        _headEarMesh.SnapEarAngles(-23.0, 23.0);
+                        _headEarMesh.Visibility = Visibility.Visible;
+                        _headImg.Opacity = 0.0;
+                    }
+                    SaveVisualShot(System.IO.Path.Combine(outDir, "ear_03_chenpi_airplane_pet.png"));
+
+                    _petTimer = 0;
+                    if (_headEarMesh != null)
+                    {
+                        _headEarMesh.SnapEarAngles(0.0, 0.0);
+                        _headEarMesh.Visibility = Visibility.Collapsed;
+                        _headImg.Opacity = 1.0;
+                    }
+
                     // Verify Centered Bilateral GPU-Skinned Live Tail on BOTH Right & Left sides for Agou & Chenpi!
                     ClearDesktopInputFeedback();
                     _gacha.UnequipAllAccessories();
