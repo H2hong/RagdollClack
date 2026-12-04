@@ -210,6 +210,7 @@ namespace RagdollClack
         public string KeyboardLayout = "68"; // "60", "68", "87", "108"
         public string MouseSkin = "cream_wireless"; // Any pack id under packs/mice/
         public bool HandoverAnimation = true;
+        public bool IdleSleep = true;
         public double Scale = 1.0;
         public bool Topmost = true;
         public bool UseDayTheme = false;
@@ -259,6 +260,7 @@ namespace RagdollClack
                     case "KeyboardLayout": if (v == "60" || v == "68" || v == "87" || v == "108") s.KeyboardLayout = v; break;
                     case "MouseSkin": if (!string.IsNullOrEmpty(v)) s.MouseSkin = v; break;
                     case "HandoverAnimation": if (bool.TryParse(v, out b)) s.HandoverAnimation = b; break;
+                    case "IdleSleep": if (bool.TryParse(v, out b)) s.IdleSleep = b; break;
                     case "Scale": if (double.TryParse(v, out d) && d >= 0.45 && d <= 2.20) s.Scale = d; break;
                     case "Topmost": if (bool.TryParse(v, out b)) s.Topmost = b; break;
                     case "ControlCenterTheme": s.UseDayTheme = string.Equals(v, "Day", StringComparison.OrdinalIgnoreCase); break;
@@ -289,6 +291,7 @@ namespace RagdollClack
                 "KeyboardLayout=" + KeyboardLayout,
                 "MouseSkin=" + MouseSkin,
                 "HandoverAnimation=" + HandoverAnimation,
+                "IdleSleep=" + IdleSleep,
                 "Scale=" + Scale.ToString("F2"),
                 "Topmost=" + Topmost,
                 "ControlCenterTheme=" + (UseDayTheme ? "Day" : "Night"),

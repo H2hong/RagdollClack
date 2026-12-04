@@ -130,6 +130,19 @@ namespace RagdollClack
         public double Duration;
     }
 
+    internal class SleepZzzParticle
+    {
+        public TextBlock Visual;
+        public ScaleTransform Scale;
+        public double BaseX;
+        public double Y;
+        public double Phase;
+        public double DriftX;
+        public double Vy;
+        public double Age;
+        public double Duration;
+    }
+
     internal class PawRig
     {
         public bool IsLeft;
@@ -496,6 +509,40 @@ namespace RagdollClack
         private Point _dragStartMouse;
         private double _dragStartLeft;
         private double _dragStartTop;
+
+        // Probabilistic feline idle sleep state machine:
+        // Awake (periodic random dice roll starting 1.5~3s after idle; might doze off immediately OR stay wide awake indefinitely!)
+        //   -> Drowsy (sits with closed eyes nodding off for random 6~14s)
+        //   -> Sleeping (lies down on paws + Zzz; 50% chance wakes itself up after 20~65s, 50% stays asleep until user wakes it!)
+        private enum IdleSleepPhase { Awake = 0, Drowsy = 1, Sleeping = 2 }
+        private const double DrowsyRollChance = 0.12;       // ~12% per 2.5~4s check -> sometimes nods off in 2s, sometimes never!
+        private const double DrowsyDurationMinSec = 6.0;
+        private const double DrowsyDurationMaxSec = 14.0;
+        private const double SelfWakeChance = 0.50;         // 50% wakes up naturally after a nap; 50% heavy sleeper until woken!
+        private const double SelfWakeMinSec = 20.0;
+        private const double SelfWakeMaxSec = 65.0;
+
+        private IdleSleepPhase _sleepPhase = IdleSleepPhase.Awake;
+        private double _sleepPhaseElapsed = 0.0;
+        private double _drowsyCheckTimer = 2.0;
+        private double _drowsyDurationSec = 9.0;
+        private double _selfWakeDurationSec = double.PositiveInfinity;
+        private double _nextSleepTiltDeg = 9.5;
+        private bool _manualSleep = false;
+        private double _manualSleepGrace = 0.0;
+        private double _sleepBlend = 0.0;       // 0 = awake sitting, 1 = peacefully lying down on paws
+        private double _drowsyNodY = 0.0;
+        private double _drowsyTilt = 0.0;
+        private bool _drowsyEyesClosed = false;
+        private double _sleepBreathPhase = 0.0;
+        private double _zzzSpawnCooldown = 0.4;
+        private LinearGradientBrush _sleepManeMask;
+        private GradientStop _sleepManeStopOpaque;
+        private GradientStop _sleepManeStopClear;
+        private readonly List<SleepZzzParticle> _sleepZzz = new List<SleepZzzParticle>();
+        private static readonly FontFamily SleepZzzFont = new FontFamily("Segoe Print, Comic Sans MS, Microsoft YaHei UI");
+
+        internal bool IsSleepingOrDrowsy { get { return _manualSleep || _sleepPhase != IdleSleepPhase.Awake || _sleepBlend > 0.15; } }
 
         // Particles
         private readonly List<KeycapPopup> _popups = new List<KeycapPopup>();
@@ -1248,17 +1295,26 @@ namespace RagdollClack
             // TRUE high anatomical shoulder driven directly by active CatPack's Arms config!
             var arms = (_activeCat != null && _activeCat.Arms != null) ? _activeCat.Arms : new CatArmsConfig();
             double baseSx = 320.0 + (rig.BaseShoulderX - 320.0) * _breedScaleVal;
-            double baseSy = 550.0 + (rig.ShoulderY - 550.0) * _breedScaleVal;
+            double baseSy = 550.0 + (rig.ShoulderY - 550.0) * _breedScaleVal + _sleepBlend * 112.0;
 
-            double rad = _bodyLeanAngle * Math.PI / 180.0;
+            double rad = _bodyLeanAngle * (1.0 - _sleepBlend) * Math.PI / 180.0;
             double cosA = Math.Cos(rad);
             double sinA = Math.Sin(rad);
             double rdx = baseSx - 320.0;
             double rdy = baseSy - 545.0;
-            double sx = 320.0 + rdx * cosA - rdy * sinA + _bodyLeanShiftX;
+            double sx = 320.0 + rdx * cosA - rdy * sinA + _bodyLeanShiftX * (1.0 - _sleepBlend);
             double sy = 545.0 + rdx * sinA + rdy * cosA;
             rig.ShoulderX = sx;
             DrawArmGeometry(rig, arms, sx, sy, _pawWidth, _pawHeight);
+            double sCurve = _sleepBlend * _sleepBlend * (3.0 - 2.0 * _sleepBlend);
+            if (sCurve > 0.001)
+            {
+                double baseAngle = PawAngle(LimitPawReach(rig.CurX, sx, arms) - sx, (rig.CurY - rig.ArcLift) - sy);
+                rig.PawCapRotate.Angle = baseAngle + (rig.IsLeft ? 13.0 : -13.0) * sCurve;
+            }
+            double armTubeOpacity = 1.0 - Math.Max(0.0, Math.Min(1.0, (sCurve - 0.36) / 0.48));
+            rig.ArmFillPath.Opacity = armTubeOpacity;
+            rig.ArmStrokePath.Opacity = armTubeOpacity;
         }
 
         private static double LimitPawReach(double x, double shoulderX, CatArmsConfig arms)
@@ -2573,6 +2629,7 @@ namespace RagdollClack
 
         private void StartSwitchTransition(CatPack targetCat)
         {
+            WakeFromSleep(immediateSnap: true);
             if (targetCat == null) return;
             MarkUserActivity();
             if (_activeCat != null) _activeCat.EnsureHandoverLoaded();
@@ -3100,12 +3157,207 @@ namespace RagdollClack
 
         private void MarkUserActivity()
         {
-            _lastActivitySec = _clock.Elapsed.TotalSeconds;
+            MarkUserActivity(forceWake: false);
+        }
+
+        private void ResetDrowsyCheck(double minSec, double maxSec)
+        {
+            _drowsyCheckTimer = minSec + _rng.NextDouble() * (maxSec - minSec);
+        }
+
+        private void EnterDrowsyState()
+        {
+            _sleepPhase = IdleSleepPhase.Drowsy;
+            _sleepPhaseElapsed = 0.0;
+            _drowsyDurationSec = DrowsyDurationMinSec + _rng.NextDouble() * (DrowsyDurationMaxSec - DrowsyDurationMinSec);
+            _nextSleepTiltDeg = 8.0 + _rng.NextDouble() * 3.0;
             if (_isIdleFps)
             {
                 _isIdleFps = false;
                 UpdateTimerInterval();
             }
+        }
+
+        private void EnterDeepSleepState(bool allowSelfWake)
+        {
+            _sleepPhase = IdleSleepPhase.Sleeping;
+            _sleepPhaseElapsed = 0.0;
+            if (allowSelfWake && _rng.NextDouble() < SelfWakeChance)
+                _selfWakeDurationSec = SelfWakeMinSec + _rng.NextDouble() * (SelfWakeMaxSec - SelfWakeMinSec);
+            else
+                _selfWakeDurationSec = double.PositiveInfinity;
+            if (_isIdleFps)
+            {
+                _isIdleFps = false;
+                UpdateTimerInterval();
+            }
+        }
+
+        private void MarkUserActivity(bool forceWake)
+        {
+            _lastActivitySec = _clock.Elapsed.TotalSeconds;
+            if (forceWake || _manualSleepGrace <= 0.0)
+            {
+                _manualSleep = false;
+                _manualSleepGrace = 0.0;
+                _sleepPhase = IdleSleepPhase.Awake;
+                _sleepPhaseElapsed = 0.0;
+                ResetDrowsyCheck(1.5, 3.0); // Might roll drowsy right after 1.5~3s, or stay awake indefinitely!
+            }
+            if (_isIdleFps)
+            {
+                _isIdleFps = false;
+                UpdateTimerInterval();
+            }
+        }
+
+        internal void ToggleManualSleep()
+        {
+            if (_switchActive) return;
+            if (IsSleepingOrDrowsy)
+            {
+                WakeFromSleep(immediateSnap: false);
+            }
+            else
+            {
+                _petTimer = 0;
+                _mouseActive = false;
+                _mouseIdleTimer = 0;
+                _leftPaw.ActiveTimer = 0;
+                _rightPaw.ActiveTimer = 0;
+                _manualSleep = true;
+                _manualSleepGrace = 1.4;
+                _nextSleepTiltDeg = 8.0 + _rng.NextDouble() * 3.0;
+                EnterDeepSleepState(allowSelfWake: false);
+            }
+        }
+
+        internal void SetIdleSleepEnabled(bool enabled)
+        {
+            _settings.IdleSleep = enabled;
+            if (!enabled && !_manualSleep)
+            {
+                WakeFromSleep(immediateSnap: false);
+            }
+        }
+
+        internal void WakeFromSleep(bool immediateSnap)
+        {
+            _manualSleep = false;
+            _manualSleepGrace = 0.0;
+            _sleepPhase = IdleSleepPhase.Awake;
+            _sleepPhaseElapsed = 0.0;
+            _lastActivitySec = _clock.Elapsed.TotalSeconds;
+            ResetDrowsyCheck(1.5, 3.0);
+            _drowsyNodY = 0;
+            _drowsyTilt = 0;
+            _drowsyEyesClosed = false;
+            if (immediateSnap)
+            {
+                _sleepBlend = 0.0;
+                ApplySleepManeMask(0.0);
+                _bodyTranslate.Y = 0.0;
+                _leftPaw.ArmFillPath.Opacity = 1.0;
+                _leftPaw.ArmStrokePath.Opacity = 1.0;
+                _rightPaw.ArmFillPath.Opacity = 1.0;
+                _rightPaw.ArmStrokePath.Opacity = 1.0;
+                ClearSleepZzz();
+            }
+            if (_isIdleFps)
+            {
+                _isIdleFps = false;
+                UpdateTimerInterval();
+            }
+        }
+
+        private void ClearSleepZzz()
+        {
+            for (int i = _sleepZzz.Count - 1; i >= 0; i--)
+                _effectsCanvas.Children.Remove(_sleepZzz[i].Visual);
+            _sleepZzz.Clear();
+        }
+
+        private void ApplySleepManeMask(double s)
+        {
+            if (_headImg == null) return;
+            if (s <= 0.01)
+            {
+                if (_headImg.OpacityMask != null) _headImg.OpacityMask = null;
+                return;
+            }
+            if (_sleepManeMask == null)
+            {
+                _sleepManeStopOpaque = new GradientStop(Colors.White, 1.0);
+                _sleepManeStopClear = new GradientStop(Colors.Transparent, 1.0);
+                _sleepManeMask = new LinearGradientBrush
+                {
+                    StartPoint = new Point(0, 0),
+                    EndPoint = new Point(0, 1)
+                };
+                _sleepManeMask.GradientStops.Add(_sleepManeStopOpaque);
+                _sleepManeMask.GradientStops.Add(_sleepManeStopClear);
+            }
+            var eyes = (_activeCat != null && _activeCat.Eyes != null) ? _activeCat.Eyes : new CatEyesConfig();
+            double rawEyeCy = (eyes.Left.Cy + eyes.Right.Cy) * 0.5;
+            double targetStart = Math.Max(0.35, Math.Min(0.54, (rawEyeCy + 104.0) / 640.0));
+            double targetEnd = Math.Min(0.65, targetStart + 0.065);
+            double ease = s * s * (3.0 - 2.0 * s);
+            _sleepManeStopOpaque.Offset = 1.02 + (targetStart - 1.02) * ease;
+            _sleepManeStopClear.Offset = 1.08 + (targetEnd - 1.08) * ease;
+            if (_headImg.OpacityMask != _sleepManeMask)
+                _headImg.OpacityMask = _sleepManeMask;
+        }
+
+        private static readonly DropShadowEffect ZzzHaloShadow = CreateFrozenZzzHalo();
+
+        private static DropShadowEffect CreateFrozenZzzHalo()
+        {
+            var e = new DropShadowEffect
+            {
+                Color = Colors.White,
+                BlurRadius = 6,
+                ShadowDepth = 0,
+                Opacity = 0.92
+            };
+            e.Freeze();
+            return e;
+        }
+
+        private void SpawnSleepZzz()
+        {
+            string[] glyphs = { "z", "Z", "z" };
+            int idx = _rng.Next(glyphs.Length);
+            double fontSize = (idx == 1) ? (28 + _rng.Next(6)) : (21 + _rng.Next(5));
+            var scale = new ScaleTransform(0.75, 0.75);
+            var tb = new TextBlock
+            {
+                Text = glyphs[idx],
+                FontFamily = SleepZzzFont,
+                FontSize = fontSize,
+                FontWeight = FontWeights.Bold,
+                Foreground = FreezeBrush(new SolidColorBrush(Color.FromRgb(126, 114, 168))),
+                Effect = ZzzHaloShadow,
+                RenderTransformOrigin = new Point(0.5, 0.5),
+                RenderTransform = scale,
+                IsHitTestVisible = false
+            };
+            double startX = 418.0 + _rng.NextDouble() * 34.0;
+            double startY = 248.0 + _rng.NextDouble() * 26.0;
+            Canvas.SetLeft(tb, startX);
+            Canvas.SetTop(tb, startY);
+            _effectsCanvas.Children.Add(tb);
+            _sleepZzz.Add(new SleepZzzParticle
+            {
+                Visual = tb,
+                Scale = scale,
+                BaseX = startX,
+                Y = startY,
+                Phase = _rng.NextDouble() * Math.PI * 2.0,
+                DriftX = 28.0 + _rng.NextDouble() * 24.0,
+                Vy = -(42.0 + _rng.NextDouble() * 18.0),
+                Age = 0.0,
+                Duration = 2.35 + _rng.NextDouble() * 0.55
+            });
         }
 
         private void UpdateTimerInterval()
@@ -3824,7 +4076,7 @@ namespace RagdollClack
         internal void TriggerPet(bool playSound)
         {
             if (!HasDesktopSurface && !_selfTest) return;
-            MarkUserActivity();
+            MarkUserActivity(forceWake: true);
             if (_activeCat != null && _activeCat.HasPetClip) _activeCat.EnsurePetAnimLoaded();
             if (_petTimer <= 0.05) _petAnimElapsed = 0;
             _petTimer = 1.65;
@@ -3879,7 +4131,7 @@ namespace RagdollClack
             if (_settings.Paused) return;
 
             // True physical press vs OS key-repeat while holding the key down
-            MarkUserActivity();
+            MarkUserActivity(forceWake: true);
             _eyeInputIdleTimer = 2.4;
             _eyeInputFromKeyboard = true;
             _idleGlanceActive = false;
@@ -4344,6 +4596,152 @@ namespace RagdollClack
                 }
             }
 
+            // 5.5. Probabilistic Idle Sleep State Machine:
+            // Awake -> random dice roll every few seconds (can hit after 1.5~3s OR miss indefinitely!)
+            // Drowsy -> sits with closed eyes nodding off for 6~14s -> Sleeping
+            // Sleeping -> 50% chance wakes itself up after 20~65s, 50% stays asleep until woken by mouse/keyboard!
+            if (_manualSleepGrace > 0.0)
+                _manualSleepGrace = Math.Max(0.0, _manualSleepGrace - dt);
+
+            bool canAutoSleep = !_selfTest && _settings.IdleSleep && !_settings.Paused && !_isDragging
+                && _petTimer <= 0 && !_mouseActive && _leftPaw.ActiveTimer <= 0 && _rightPaw.ActiveTimer <= 0
+                && _heldVks.Count == 0 && !_switchActive;
+
+            if (_manualSleep)
+            {
+                _sleepPhase = IdleSleepPhase.Sleeping;
+                _sleepPhaseElapsed += dt;
+            }
+            else if (!canAutoSleep)
+            {
+                _sleepPhase = IdleSleepPhase.Awake;
+                _sleepPhaseElapsed = 0.0;
+                if (_drowsyCheckTimer < 1.5) ResetDrowsyCheck(1.5, 3.0);
+            }
+            else
+            {
+                if (_sleepPhase == IdleSleepPhase.Awake)
+                {
+                    _drowsyCheckTimer -= dt;
+                    if (_drowsyCheckTimer <= 0.0)
+                    {
+                        if (_rng.NextDouble() < DrowsyRollChance)
+                            EnterDrowsyState();
+                        else
+                            ResetDrowsyCheck(2.5, 4.0);
+                    }
+                }
+                else if (_sleepPhase == IdleSleepPhase.Drowsy)
+                {
+                    _sleepPhaseElapsed += dt;
+                    if (_sleepPhaseElapsed >= _drowsyDurationSec)
+                        EnterDeepSleepState(allowSelfWake: true);
+                }
+                else if (_sleepPhase == IdleSleepPhase.Sleeping)
+                {
+                    _sleepPhaseElapsed += dt;
+                    if (_sleepPhaseElapsed >= _selfWakeDurationSec)
+                    {
+                        // Natural self-wake after a cozy nap!
+                        _sleepPhase = IdleSleepPhase.Awake;
+                        _sleepPhaseElapsed = 0.0;
+                        ResetDrowsyCheck(8.0, 20.0);
+                    }
+                }
+            }
+
+            bool wantSleep = _manualSleep || (_sleepPhase == IdleSleepPhase.Sleeping);
+            double drowsyWeight = 0.0;
+
+            if (!wantSleep && _sleepPhase == IdleSleepPhase.Drowsy)
+            {
+                double drowsyElapsed = _sleepPhaseElapsed;
+                double dp = Math.Max(0.0, Math.Min(1.0, drowsyElapsed / Math.Max(0.1, _drowsyDurationSec)));
+                drowsyWeight = Math.Min(1.0, drowsyElapsed / 1.4);
+                _drowsyEyesClosed = true; // Closes eyes and sits super sleepy until lying down!
+
+                double targetNodY, targetTilt;
+                if (dp < 0.32)
+                {
+                    // Slow first sleepy droop
+                    double u = dp / 0.32;
+                    double ease = u * u * (3.0 - 2.0 * u);
+                    targetNodY = 22.0 * ease;
+                    targetTilt = 4.5 * ease;
+                }
+                else if (dp < 0.44)
+                {
+                    // Gentle sleepy head-bob recovery (still eyes closed!)
+                    double u = (dp - 0.32) / 0.12;
+                    double ease = u * u * (3.0 - 2.0 * u);
+                    targetNodY = 22.0 - 9.0 * ease;
+                    targetTilt = 4.5 - 1.7 * ease;
+                }
+                else if (dp < 0.75)
+                {
+                    // Heavier second sleepy droop
+                    double u = (dp - 0.44) / 0.31;
+                    double ease = u * u * (3.0 - 2.0 * u);
+                    targetNodY = 13.0 + 17.0 * ease;
+                    targetTilt = 2.8 + 3.4 * ease;
+                }
+                else if (dp < 0.85)
+                {
+                    // One tiny drowsy bob before giving in
+                    double u = (dp - 0.75) / 0.10;
+                    double ease = u * u * (3.0 - 2.0 * u);
+                    targetNodY = 30.0 - 8.0 * ease;
+                    targetTilt = 6.2 - 1.4 * ease;
+                }
+                else
+                {
+                    // Smoothly sinks deeper right into the 25s lie-down transition!
+                    double u = (dp - 0.85) / 0.15;
+                    double ease = u * u * (3.0 - 2.0 * u);
+                    targetNodY = 22.0 + 14.0 * ease;
+                    targetTilt = 4.8 + 2.2 * ease;
+                }
+                double sway = Math.Sin(drowsyElapsed * 1.35) * 1.15 * drowsyWeight;
+                double nodLerp = 1.0 - Math.Exp(-7.5 * dt);
+                _drowsyNodY += (targetNodY - _drowsyNodY) * nodLerp;
+                _drowsyTilt += ((targetTilt + sway) - _drowsyTilt) * nodLerp;
+            }
+            else if (!wantSleep)
+            {
+                // Waking up: smoothly lift drowsy head back upright
+                double dDecay = 1.0 - Math.Exp(-10.0 * dt);
+                _drowsyNodY += (0.0 - _drowsyNodY) * dDecay;
+                _drowsyTilt += (0.0 - _drowsyTilt) * dDecay;
+                _drowsyEyesClosed = false;
+            }
+            else
+            {
+                // Entering/staying in full lying-down sleep: keep eyes closed & let (1 - sCurve) blend out drowsy offset monotonically!
+                _drowsyEyesClosed = true;
+            }
+
+            double sleepTarget = wantSleep ? 1.0 : 0.0;
+            double sleepSpeed = wantSleep ? 2.4 : 9.5; // Gentle ~1.5s curl-down, snappy 0.35s smooth wake-up!
+            _sleepBlend += (sleepTarget - _sleepBlend) * (1.0 - Math.Exp(-sleepSpeed * dt));
+            if (Math.Abs(_sleepBlend - sleepTarget) < 0.002) _sleepBlend = sleepTarget;
+            double sCurve = _sleepBlend * _sleepBlend * (3.0 - 2.0 * _sleepBlend);
+            double breathRate = 2.4 - 0.65 * drowsyWeight * (1.0 - sCurve) - 1.15 * sCurve;
+            _sleepBreathPhase += dt * breathRate;
+
+            if (sCurve > 0.72 && wantSleep)
+            {
+                _zzzSpawnCooldown -= dt;
+                if (_zzzSpawnCooldown <= 0.0)
+                {
+                    SpawnSleepZzz();
+                    _zzzSpawnCooldown = 1.05 + _rng.NextDouble() * 0.45;
+                }
+            }
+            else
+            {
+                _zzzSpawnCooldown = 0.45;
+            }
+
             // 6. Petting & blinking state
             if (_petTimer > 0)
             {
@@ -4423,7 +4821,7 @@ namespace RagdollClack
                         _autoHappyBlushLayer.Visibility = Visibility.Visible;
                     }
                 }
-                else if (_isBlinking)
+                else if (_isBlinking || _drowsyEyesClosed || _sleepBlend > 0.22)
                 {
                     if (hasBlink)
                     {
@@ -4485,32 +4883,40 @@ namespace RagdollClack
             _bodyLeanAngle += (targetLeanAngle - _bodyLeanAngle) * leanLerp;
             _bodyLeanShiftX += (targetLeanShiftX - _bodyLeanShiftX) * leanLerp;
 
-            double breath = Math.Sin(now * 2.4) * 0.011;
-            _bodyBreathScale.ScaleY = 1.0 + breath;
-            _bodyBreathScale.ScaleX = 1.0 - breath * 0.3;
-            _bodyLeanRotate.Angle = _bodyLeanAngle;
-            _bodyTranslate.X = _bodyLeanShiftX;
+            double breathAmp = 0.011 + 0.017 * sCurve;
+            double breath = Math.Sin(_sleepBreathPhase) * breathAmp;
+            double loafScaleY = 1.0 - 0.36 * sCurve;
+            double loafScaleX = 1.0 + 0.05 * sCurve;
+            _bodyBreathScale.ScaleY = loafScaleY + breath;
+            _bodyBreathScale.ScaleX = loafScaleX - breath * 0.30;
+            _bodyLeanRotate.Angle = _bodyLeanAngle * (1.0 - sCurve);
+            _bodyTranslate.X = _bodyLeanShiftX * (1.0 - sCurve);
+            _bodyTranslate.Y = 14.0 * sCurve;
 
-            double headTilt = _eyeLookX * 0.28;
-            double headBobY = -breath * 160.0;
+            double sleepDropY = Math.Max(118.0, 382.0 - _activeEyeCy);
+            double headTilt = _eyeLookX * 0.28 * (1.0 - sCurve) + _drowsyTilt * (1.0 - sCurve) + (_nextSleepTiltDeg + Math.Sin(_sleepBreathPhase) * 1.4) * sCurve;
+            double headBobY = -breath * (160.0 * (1.0 - sCurve) + 210.0 * sCurve) + _drowsyNodY * (1.0 - sCurve) + sleepDropY * sCurve;
             if (_petTimer > 0)
             {
                 headTilt = Math.Sin(now * 11.0) * 3.0;
                 headBobY += Math.Abs(Math.Sin(now * 7.0)) * -4.0;
             }
             _headRotate.Angle = headTilt;
-            _headBodyLeanRotate.Angle = _bodyLeanAngle;
-            _headTranslate.X = _bodyLeanShiftX;
+            _headBodyLeanRotate.Angle = _bodyLeanAngle * (1.0 - sCurve);
+            _headTranslate.X = _bodyLeanShiftX * (1.0 - sCurve) + 5.0 * sCurve;
             _headTranslate.Y = headBobY;
+            ApplySleepManeMask(sCurve);
 
-            // Refresh arm geometry with updated full-body lean shoulder coordinates!
+            // Refresh arm geometry with updated full-body lean & sleep shoulder coordinates!
             UpdateArmGeometry(_leftPaw);
             UpdateArmGeometry(_rightPaw);
 
-            // Gentle adaptive FPS: hold 60 FPS during any motion, ease to smooth 30 FPS after 3s idle
+            // Gentle adaptive FPS: hold 60 FPS during any motion or sleep transition, ease to smooth 30 FPS when settled
             if (!_selfTest)
             {
+                bool sleepTransitioning = (_sleepBlend > 0.01 && _sleepBlend < 0.99) || Math.Abs(_drowsyNodY) > 0.2;
                 bool hasMotion =
+                    sleepTransitioning ||
                     _petTimer > 0 || _mouseActive || _popups.Count > 0 || _hearts.Count > 0 ||
                     _leftPaw.ActiveTimer > 0 || _rightPaw.ActiveTimer > 0 ||
                     _mouseLeftClickGlow > 0.01 || _mouseRightClickGlow > 0.01 ||
@@ -4520,7 +4926,7 @@ namespace RagdollClack
                     Math.Abs(_leftPaw.CurX - _leftPaw.TargetX) > 0.1 || Math.Abs(_leftPaw.CurY - _leftPaw.TargetY) > 0.1 ||
                     Math.Abs(_rightPaw.CurX - _rightPaw.TargetX) > 0.1 || Math.Abs(_rightPaw.CurY - _rightPaw.TargetY) > 0.1 ||
                     Math.Abs(_eyeLookX - _eyeTargetX) > 0.08 || Math.Abs(_eyeLookY - _eyeTargetY) > 0.08;
-                bool wantIdle = !hasMotion && (now - _lastActivitySec >= 3.0);
+                bool wantIdle = !hasMotion && (now - _lastActivitySec >= 3.0 || _sleepBlend >= 0.99);
                 if (wantIdle != _isIdleFps)
                 {
                     _isIdleFps = wantIdle;
@@ -4590,6 +4996,30 @@ namespace RagdollClack
                 }
             }
 
+            // 10.5. Update floating Zzz sleep bubbles
+            for (int i = _sleepZzz.Count - 1; i >= 0; i--)
+            {
+                var z = _sleepZzz[i];
+                z.Age += dt;
+                double t = z.Age / z.Duration;
+                if (t >= 1.0)
+                {
+                    _effectsCanvas.Children.Remove(z.Visual);
+                    _sleepZzz.RemoveAt(i);
+                }
+                else
+                {
+                    z.Y += z.Vy * dt;
+                    double x = z.BaseX + z.DriftX * t + Math.Sin(z.Age * 2.6 + z.Phase) * 8.5;
+                    double sc = 0.70 + t * 0.48;
+                    z.Scale.ScaleX = sc;
+                    z.Scale.ScaleY = sc;
+                    Canvas.SetLeft(z.Visual, x);
+                    Canvas.SetTop(z.Visual, z.Y);
+                    z.Visual.Opacity = t < 0.18 ? (t / 0.18) * 0.94 : ((1.0 - t) / 0.82) * 0.94;
+                }
+            }
+
             // 11. Fade out Ctrl+Wheel zoom badge, hover launcher pill & blind-box bounce + auto-save!
             if (_zoomBadgeTimer > 0)
             {
@@ -4651,8 +5081,11 @@ namespace RagdollClack
             }
             else
             {
-                rig.TargetX = rig.RestX;
-                rig.TargetY = rig.RestY;
+                double sCurve = _sleepBlend * _sleepBlend * (3.0 - 2.0 * _sleepBlend);
+                double sleepPawX = rig.IsLeft ? (320.0 - _pawWidth * 0.56) : (320.0 + _pawWidth * 0.56);
+                double sleepPawY = rig.RestY - 2.0;
+                rig.TargetX = rig.RestX + (sleepPawX - rig.RestX) * sCurve;
+                rig.TargetY = rig.RestY + (sleepPawY - rig.RestY) * sCurve;
                 rig.ArcLift *= Math.Pow(0.001, dt);
             }
 

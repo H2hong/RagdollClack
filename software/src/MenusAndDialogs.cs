@@ -745,8 +745,23 @@ namespace RagdollClack
                 Hide();
                 _ownerPet.TriggerPet(true);
             });
+            bool sleepingNow = _ownerPet.IsSleepingOrDrowsy;
+            AddItem("☾", AccentCyan, sleepingNow ? "叫醒小猫" : "趴下睡觉", null, false, () =>
+            {
+                Hide();
+                _ownerPet.ToggleManualSleep();
+            });
 
             AddDivider();
+
+            AddToggleItem("待机自动趴睡", st.IdleSleep, () =>
+            {
+                st.IdleSleep = !st.IdleSleep;
+                _ownerPet.SetIdleSleepEnabled(st.IdleSleep);
+                st.Save();
+                _ownerPet.RefreshPaletteIfVisible();
+                Hide();
+            });
 
             AddToggleItem("置顶显示", st.Topmost, () =>
             {

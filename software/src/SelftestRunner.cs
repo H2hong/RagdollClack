@@ -176,6 +176,36 @@ namespace RagdollClack
                     UpdateGachaHud();
                     SaveVisualShot(System.IO.Path.Combine(outDir, "gacha_08_behind_cat_wings.png"));
 
+                    // Verify Idle Lying-Down Sleep Pose for BOTH Agou & Chenpi (clean tucked paws + Zzz + accessories!)
+                    ClearDesktopInputFeedback();
+                    _gacha.UnequipAllAccessories();
+                    _gacha.EquipAccessory("acc_crown");
+                    ApplyCatPack(agou, saveSetting: false);
+                    UpdateGachaHud();
+                    _mouseActive = false; _petTimer = 0; _leftPaw.ActiveTimer = 0; _rightPaw.ActiveTimer = 0;
+                    _manualSleep = true; _sleepBlend = 1.0;
+                    ClearSleepZzz();
+                    SpawnSleepZzz();
+                    for (int i = 0; i < 18; i++) { _lastTime -= 0.045; OnTick(null, EventArgs.Empty); }
+                    SpawnSleepZzz();
+                    for (int i = 0; i < 10; i++) { _lastTime -= 0.045; OnTick(null, EventArgs.Empty); }
+                    SaveVisualShot(System.IO.Path.Combine(outDir, "sleep_01_agou_sleeping.png"));
+
+                    _gacha.UnequipAllAccessories();
+                    ApplyCatPack(chenpi, saveSetting: false);
+                    UpdateGachaHud();
+                    _mouseActive = false; _petTimer = 0; _leftPaw.ActiveTimer = 0; _rightPaw.ActiveTimer = 0;
+                    _manualSleep = true; _sleepBlend = 1.0;
+                    ClearSleepZzz();
+                    SpawnSleepZzz();
+                    for (int i = 0; i < 18; i++) { _lastTime -= 0.045; OnTick(null, EventArgs.Empty); }
+                    SpawnSleepZzz();
+                    for (int i = 0; i < 10; i++) { _lastTime -= 0.045; OnTick(null, EventArgs.Empty); }
+                    SaveVisualShot(System.IO.Path.Combine(outDir, "sleep_02_chenpi_sleeping.png"));
+
+                    WakeFromSleep(immediateSnap: true);
+                    for (int i = 0; i < 4; i++) { _lastTime -= 0.03; OnTick(null, EventArgs.Empty); }
+
                     // Verify procedural blink & happy fallback (for AI custom cats without head_blink/head_happy)
                     _gacha.EquipAccessory("");
                     ApplyCatPack(agou, saveSetting: false);
