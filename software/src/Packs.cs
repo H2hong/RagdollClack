@@ -745,19 +745,23 @@ namespace RagdollClack
                         using (var g = Drawing.Graphics.FromImage(bmp))
                         {
                             g.Clear(Drawing.Color.Transparent);
+                            g.CompositingMode = Drawing.Drawing2D.CompositingMode.SourceCopy;
                             g.DrawImage(gif, 0, 0, w, h);
                         }
-                        IntPtr hBmp = bmp.GetHbitmap(Drawing.Color.FromArgb(0));
+                        var rect = new Drawing.Rectangle(0, 0, w, h);
+                        var bd = bmp.LockBits(rect, DrawingImaging.ImageLockMode.ReadOnly, DrawingImaging.PixelFormat.Format32bppArgb);
                         try
                         {
-                            var src = Imaging.CreateBitmapSourceFromHBitmap(
-                                hBmp, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+                            int byteCount = Math.Abs(bd.Stride) * h;
+                            var src = BitmapSource.Create(
+                                w, h, 96, 96, PixelFormats.Bgra32, null,
+                                bd.Scan0, byteCount, Math.Abs(bd.Stride));
                             src.Freeze();
                             frames[i] = src;
                         }
                         finally
                         {
-                            DeleteObject(hBmp);
+                            bmp.UnlockBits(bd);
                         }
                     }
                 }

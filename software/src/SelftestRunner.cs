@@ -79,39 +79,39 @@ namespace RagdollClack
                 {
                     SaveVisualShot(System.IO.Path.Combine(outDir, "mc_04_pet_happy.png"));
 
-                    // Verify 60 FPS Spine-2D handover animation loaded dynamically from packs/cats/*/spine/!
+                    // Verify 60 FPS Live-Body Desk-Duck & Peek-Up Handover (ZERO cuts, ZERO size change!)
                     var agou = _packLib.FindCat("agou");
                     var chenpi = _packLib.FindCat("chenpi");
                     ApplyCatPack(chenpi, saveSetting: false);
                     StartSwitchTransition(agou);
-                    _switchElapsed = 0.28; UpdateSwitchTransition(0.016);
+                    _switchElapsed = 0.27; UpdateSwitchTransition(0.016);
                     SaveVisualShot(System.IO.Path.Combine(outDir, "sw_01_chenpi_shock_left.png"));
 
-                    _switchElapsed = 1.15; UpdateSwitchTransition(0.016);
+                    _switchElapsed = 0.68; UpdateSwitchTransition(0.016);
                     SaveVisualShot(System.IO.Path.Combine(outDir, "sw_02_chenpi_run_right.png"));
 
-                    _switchElapsed = 2.25; UpdateSwitchTransition(0.016);
+                    _switchElapsed = 1.18; UpdateSwitchTransition(0.016);
                     SaveVisualShot(System.IO.Path.Combine(outDir, "sw_03_empty_1s_pause.png"));
 
-                    _switchElapsed = 3.35; UpdateSwitchTransition(0.016);
+                    _switchElapsed = 1.66; UpdateSwitchTransition(0.016);
                     SaveVisualShot(System.IO.Path.Combine(outDir, "sw_04_agou_walk_in_left.png"));
 
-                    _switchElapsed = 4.42; UpdateSwitchTransition(0.016);
+                    _switchElapsed = 2.22; UpdateSwitchTransition(0.016);
                     SaveVisualShot(System.IO.Path.Combine(outDir, "sw_05_agou_sit_down.png"));
 
-                    _switchElapsed = 4.85; UpdateSwitchTransition(0.016);
+                    _switchElapsed = 2.50; UpdateSwitchTransition(0.016);
                     StartSwitchTransition(chenpi);
-                    _switchElapsed = 0.28; UpdateSwitchTransition(0.016);
+                    _switchElapsed = 0.27; UpdateSwitchTransition(0.016);
                     SaveVisualShot(System.IO.Path.Combine(outDir, "sw_06_agou_shock_left.png"));
 
-                    _switchElapsed = 1.15; UpdateSwitchTransition(0.016);
+                    _switchElapsed = 0.68; UpdateSwitchTransition(0.016);
                     SaveVisualShot(System.IO.Path.Combine(outDir, "sw_07_agou_run_right.png"));
 
-                    _switchElapsed = 2.25; UpdateSwitchTransition(0.016);
-                    _switchElapsed = 3.35; UpdateSwitchTransition(0.016);
+                    _switchElapsed = 1.18; UpdateSwitchTransition(0.016);
+                    _switchElapsed = 1.66; UpdateSwitchTransition(0.016);
                     SaveVisualShot(System.IO.Path.Combine(outDir, "sw_08_chenpi_walk_in_left.png"));
 
-                    _switchElapsed = 4.85; UpdateSwitchTransition(0.016);
+                    _switchElapsed = 2.50; UpdateSwitchTransition(0.016);
                     // Verify all 4 authentic keyboard layouts (60%, 68-key, 87-key TKL, 108-key Full-size with real Numpad!)
                     ApplyCatPack(agou, saveSetting: false);
                     ApplyKeyboardPack(_packLib.FindKeyboard("cream_retro"), saveSetting: false);

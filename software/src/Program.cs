@@ -333,7 +333,10 @@ namespace RagdollClack
         private double _bodyLeanShiftX = 0;  // Unified full-body weight shift X
         private double _breedScaleVal = 1.0;
 
-        // Z0: Centered GPU-skinned live tail + behind-body accessories + seated body
+        // Z0: Centered GPU-skinned live tail + behind-body accessories + seated body (hosted in clip container for desk-duck handover!)
+        private readonly Canvas _bodyClipHost;
+        private readonly Canvas _armsClipHost;
+        private readonly Canvas _headClipHost;
         private readonly LiveTailMeshView _liveTailView;
         private readonly LiveHeadEarMeshView _headEarMesh;
 
@@ -649,9 +652,11 @@ namespace RagdollClack
             _behindBodyAccessoryLayer.SetBinding(OpacityProperty, new System.Windows.Data.Binding("Opacity") { Source = _backBodyImg });
             _liveTailView = new LiveTailMeshView();
             _liveTailView.SetBinding(OpacityProperty, new System.Windows.Data.Binding("Opacity") { Source = _backBodyImg });
-            _rootCanvas.Children.Add(_liveTailView);
-            _rootCanvas.Children.Add(_behindBodyAccessoryLayer);
-            _rootCanvas.Children.Add(_backBodyImg);
+            _bodyClipHost = new Canvas { Width = LogicalW, Height = LogicalH };
+            _bodyClipHost.Children.Add(_liveTailView);
+            _bodyClipHost.Children.Add(_behindBodyAccessoryLayer);
+            _bodyClipHost.Children.Add(_backBodyImg);
+            _rootCanvas.Children.Add(_bodyClipHost);
 
             // ========== Z0.5: HANDOVER & DIRECT CLIP ANIMATION LAYER (strictly behind keyboard & mouse!) ==========
             _spineHandoverView = new SpineHandoverView
@@ -744,7 +749,9 @@ namespace RagdollClack
             };
             _leftPaw = CreatePawRig(shoulderX: 248, shoulderY: 370, restX: 256, restY: 524, pawImg: _imgPawLeft, isLeft: true);
             _rightPaw = CreatePawRig(shoulderX: 392, shoulderY: 370, restX: 384, restY: 524, pawImg: _imgPawRight, isLeft: false);
-            _rootCanvas.Children.Add(_armsLayer);
+            _armsClipHost = new Canvas { Width = LogicalW, Height = LogicalH, IsHitTestVisible = false };
+            _armsClipHost.Children.Add(_armsLayer);
+            _rootCanvas.Children.Add(_armsClipHost);
 
             // ========== Z4: HEAD + FLUFFY CHEST RUFF + LIVE 360-DEGREE TRACKING EYES ==========
             _headBreedScale = new ScaleTransform(1.0, 1.0, 320, 550);
@@ -903,7 +910,9 @@ namespace RagdollClack
             runMask.Freeze();
             _runFadeBottomMask = runMask;
 
-            _rootCanvas.Children.Add(_headGroup);
+            _headClipHost = new Canvas { Width = LogicalW, Height = LogicalH };
+            _headClipHost.Children.Add(_headGroup);
+            _rootCanvas.Children.Add(_headClipHost);
 
             // Body anchors use the torso transform, but draw over the chest ruff and paws.
             _bodyAccessoryLayer = new Canvas { Width = 640, Height = 640, RenderTransform = bodyTf, IsHitTestVisible = false };
@@ -2268,14 +2277,14 @@ namespace RagdollClack
             _shockMouth.Height = mouthH;
             Canvas.SetLeft(_shockMouth, midX - mouthW * 0.5);
             Canvas.SetTop(_shockMouth, avgEyeCy + eyes.Left.ClipRy * 2.2);
-            double rayX = Math.Max(40.0, lx - eyes.Left.ClipRx - 54.0);
+            double rayX = rx + eyes.Right.ClipRx * 2.2 + 54.0;
             _shockLines.Data = Geometry.Parse(string.Format(System.Globalization.CultureInfo.InvariantCulture,
                 "M {0:F1},{1:F1} L {2:F1},{3:F1} M {4:F1},{5:F1} L {6:F1},{7:F1} M {8:F1},{9:F1} L {10:F1},{11:F1}",
-                rayX, avgEyeCy - 20, rayX - 20, avgEyeCy - 30,
-                rayX - 6, avgEyeCy, rayX - 28, avgEyeCy - 2,
-                rayX, avgEyeCy + 20, rayX - 20, avgEyeCy + 30));
-            Canvas.SetLeft(_shockExclamation, Math.Max(10.0, cat.ShockFxX - 10.0));
-            Canvas.SetTop(_shockExclamation, Math.Max(10.0, cat.ShockFxY - 66.0));
+                rayX, avgEyeCy - 20, rayX + 20, avgEyeCy - 30,
+                rayX + 6, avgEyeCy, rayX + 28, avgEyeCy - 2,
+                rayX, avgEyeCy + 20, rayX + 20, avgEyeCy + 30));
+            Canvas.SetLeft(_shockExclamation, Math.Min(546.0, rx + eyes.Right.ClipRx + 50.0));
+            Canvas.SetTop(_shockExclamation, Math.Max(34.0, avgEyeCy - 140.0));
 
             RefreshAccessoryVisual();
             if (_paletteWin != null) _paletteWin.NotifyWardrobeCatChanged();
@@ -2716,6 +2725,33 @@ namespace RagdollClack
             _clipAnimImg.Visibility = Visibility.Visible;
         }
 
+        private void ApplyDeskHandoverClip(bool enable)
+        {
+            if (!enable)
+            {
+                if (_bodyClipHost != null) _bodyClipHost.Clip = null;
+                if (_headClipHost != null) _headClipHost.Clip = null;
+                if (_armsClipHost != null) _armsClipHost.Clip = null;
+                return;
+            }
+            bool is6Row = (_settings.KeyboardLayout == "87" || _settings.KeyboardLayout == "108");
+            double deskY = is6Row ? 520.0 : 528.0;
+            var bodyClip = new RectangleGeometry(new Rect(-120, -180, 880, deskY + 180));
+            bodyClip.Freeze();
+            var armsClip = new RectangleGeometry(new Rect(-120, -180, 880, deskY + 206));
+            armsClip.Freeze();
+            if (_bodyClipHost != null) _bodyClipHost.Clip = bodyClip;
+            if (_headClipHost != null) _headClipHost.Clip = bodyClip;
+            if (_armsClipHost != null) _armsClipHost.Clip = armsClip;
+        }
+
+        private static double HandoverSmoothStep(double e0, double e1, double x)
+        {
+            if (Math.Abs(e1 - e0) < 1e-6) return x >= e1 ? 1.0 : 0.0;
+            double t = Math.Max(0.0, Math.Min(1.0, (x - e0) / (e1 - e0)));
+            return t * t * (3.0 - 2.0 * t);
+        }
+
         private void UpdateSwitchTransition(double dt)
         {
             _switchElapsed += dt;
@@ -2723,166 +2759,392 @@ namespace RagdollClack
 
             AnimClip outClip = (_switchOutgoingCat != null) ? _switchOutgoingCat.LeaveAnim : null;
             AnimClip inClip = (_switchTargetCat != null) ? _switchTargetCat.EnterAnim : null;
-            SpineCatRig outRig = (_switchOutgoingCat != null) ? _switchOutgoingCat.SpineRig : null;
-            SpineCatRig inRig = (_switchTargetCat != null) ? _switchTargetCat.SpineRig : null;
 
-            double outDur = (outClip != null) ? Math.Max(0.45, outClip.TotalDuration) : (SwitchShockDur + SwitchRunOutDur);
-            double tRunOutStart = SwitchShockDur;
+            // Custom user-imported GIF / PNG sequence clips take priority if present!
+            if (outClip != null || inClip != null)
+            {
+                UpdateCustomClipSwitchTransition(t, outClip, inClip);
+                return;
+            }
+
+            // =========================================================================
+            // 60 FPS LIVE-BODY NATURAL DESK-STEP-DOWN & PEEK-UP HANDOVER (ZERO cuts, ZERO size jump!)
+            // Phase 1 (0.00..0.42s): Lifelike notice — subtle ear swivel, calm glance down, soft blink & weight shift
+            // Phase 2 (0.42..1.04s): Smooth real-cat descent behind desk, alternating paws stepping off rim, trailing fluffy tail!
+            // Phase 3 (1.04..1.34s): Brief 0.30s quiet desk beat -> swap to incoming cat behind desk
+            // Phase 4 (1.34..1.86s): Incoming paws pop onto rim + twitching ears & curious eyes peek up!
+            // Phase 5 (1.86..2.42s): Light Q-elastic spring up into seat + brief happy greeting!
+            // =========================================================================
+            const double tPrepEnd = 0.42;
+            const double tDuckEnd = 1.04;
+            const double tPauseEnd = 1.34;
+            const double tPeekEnd = 1.86;
+            const double tTotalEnd = 2.42;
+
+            if (t >= tTotalEnd)
+            {
+                FinishSwitchTransition();
+                return;
+            }
+
+            _spineHandoverView.Visibility = Visibility.Collapsed;
+            _clipAnimImg.Visibility = Visibility.Collapsed;
+            ApplyDeskHandoverClip(t >= 0.14 && t < tTotalEnd - 0.10);
+
+            double seatedOpacity = 1.0;
+            double offsetX = 0.0;
+            double offsetY = 0.0;
+            double sqX = 1.0;
+            double sqY = 1.0;
+            double leanDeg = 0.0;
+            double headTiltDeg = 0.0;
+            double leftPawOffsetY = 0.0;  // positive = down behind desk, negative = lifted up!
+            double rightPawOffsetY = 0.0;
+            double leftPawInward = 0.0;   // 0..1 brings paw slightly inward on keyboard rim
+            double rightPawInward = 0.0;
+            double leftPawOp = 1.0;
+            double rightPawOp = 1.0;
+            double armTubeOp = 1.0;
+            bool useBlinkFace = false;
+            bool useHappyFace = false;
+            double eyeX = 0.0, eyeY = 0.0;
+            double pupilScale = 1.0;
+            double earL = 0.0, earR = 0.0;
+            double tailOverrideY = 0.0;
+
+            bool isTallEars = (_activeCat != null && string.Equals(_activeCat.Id, "chenpi", StringComparison.OrdinalIgnoreCase));
+            double eyeClipRy = (_activeCat != null && _activeCat.Eyes != null && _activeCat.Eyes.Left != null)
+                ? _activeCat.Eyes.Left.ClipRy : 22.0;
+            double fullHideY = 535.0;
+            // Lands eyes & ears snugly over the keyboard rim (compensating smaller-eye faces so chin tucks neatly behind paws!)
+            double peekEyeTargetY = 448.0 + Math.Max(0.0, (22.0 - eyeClipRy) * 2.4);
+            double peekDropY = Math.Max(175.0, peekEyeTargetY - _activeEyeCy);
+
+            if (t < tPrepEnd)
+            {
+                // Phase 1: Calm real-cat notice -> glance down off desk -> natural slow blink -> gentle crouch & paw brace
+                double glanceEase = HandoverSmoothStep(0.00, 0.24, t);
+                double shiftEase = HandoverSmoothStep(0.16, tPrepEnd, t);
+
+                offsetX = 7.0 * shiftEase;
+                offsetY = 24.0 * shiftEase;
+                leanDeg = 3.8 * shiftEase;
+                headTiltDeg = 6.5 * glanceEase;
+                sqY = 1.0 - 0.032 * shiftEase;
+                sqX = 1.0 + 0.022 * shiftEase;
+
+                // Eyes smoothly look down & toward the side where the cat is about to step off
+                eyeX = _eyeMaxLookX * 0.68 * glanceEase;
+                eyeY = _eyeMaxLookY * 0.85 * glanceEase;
+                useBlinkFace = (t >= 0.09 && t <= 0.20);
+
+                // Subtle single-ear swivel like listening to something down off the desk
+                earR = -11.0 * Math.Sin(HandoverSmoothStep(0.00, 0.30, t) * Math.PI);
+                earL = -3.0 * shiftEase;
+
+                // Organic staggered paw shift onto the keyboard rim to brace before stepping down
+                double rStepU = HandoverSmoothStep(0.14, 0.34, t);
+                double lStepU = HandoverSmoothStep(0.24, 0.40, t);
+                rightPawOffsetY = -8.0 * Math.Sin(rStepU * Math.PI) - 2.0 * rStepU;
+                rightPawInward = 0.08 * rStepU;
+                leftPawOffsetY = -4.0 * Math.Sin(lStepU * Math.PI) - 2.0 * lStepU;
+                leftPawInward = 0.06 * lStepU;
+
+                tailOverrideY = offsetY * 0.60;
+            }
+            else if (t < tDuckEnd)
+            {
+                // Phase 2: Natural weighted descent behind keyboard — alternating paws step off rim, fluffy tail trails last!
+                double lt = t - tPrepEnd;
+                double bodyU = Math.Min(1.0, lt / 0.42);
+                double bodyEase = bodyU * bodyU * (3.0 - 2.0 * bodyU);
+                offsetY = 24.0 + bodyEase * (fullHideY - 24.0);
+                offsetX = 7.0 + bodyEase * 10.0;
+                leanDeg = 3.8 + bodyEase * 2.8;
+                headTiltDeg = 6.5 * (1.0 - bodyEase * 0.45);
+                sqY = 0.968 + 0.042 * Math.Sin(bodyU * Math.PI);
+                sqX = 1.022 - 0.028 * Math.Sin(bodyU * Math.PI);
+
+                // Relaxed natural ear tuck while climbing down (calm, never startled!)
+                earL = -3.0 - 11.0 * bodyEase;
+                earR = 11.0 * bodyEase;
+                eyeX = _eyeMaxLookX * (0.68 - 0.25 * bodyEase);
+                eyeY = _eyeMaxLookY * 0.92;
+
+                // Fluffy tail trails 0.10s behind the body and sweeps smoothly out of sight last!
+                double tailU = Math.Max(0.0, Math.Min(1.0, (lt - 0.10) / 0.46));
+                double tailEase = tailU * tailU * (3.0 - 2.0 * tailU);
+                tailOverrideY = 14.4 + tailEase * (fullHideY - 14.4);
+
+                // Alternating front paws stay clamped on the top bezel, then lift slightly UP & pull back behind the keyboard (never sliding over keys!)
+                rightPawInward = 0.08;
+                leftPawInward = 0.06;
+                armTubeOp = 1.0 - HandoverSmoothStep(55.0, 170.0, offsetY);
+
+                if (lt < 0.16)
+                {
+                    rightPawOffsetY = -2.0;
+                    rightPawOp = 1.0;
+                }
+                else
+                {
+                    double ru = Math.Min(1.0, (lt - 0.16) / 0.20);
+                    double rEase = 1.0 - Math.Pow(1.0 - ru, 2.2);
+                    rightPawOffsetY = -2.0 - 13.0 * rEase;
+                    rightPawOp = 1.0 - HandoverSmoothStep(0.22, 1.0, ru);
+                }
+
+                if (lt < 0.26)
+                {
+                    leftPawOffsetY = -2.0;
+                    leftPawOp = 1.0;
+                }
+                else
+                {
+                    double lu = Math.Min(1.0, (lt - 0.26) / 0.20);
+                    double lEase = 1.0 - Math.Pow(1.0 - lu, 2.2);
+                    leftPawOffsetY = -2.0 - 13.0 * lEase;
+                    leftPawOp = 1.0 - HandoverSmoothStep(0.22, 1.0, lu);
+                }
+            }
+            else if (t < tPauseEnd)
+            {
+                // Phase 3: Crisp 0.30s empty-desk pause -> swap cat cleanly behind the desk!
+                seatedOpacity = 0.0;
+                offsetY = fullHideY;
+                leftPawOffsetY = 120.0;
+                rightPawOffsetY = 120.0;
+                leftPawOp = 0.0;
+                rightPawOp = 0.0;
+                armTubeOp = 0.0;
+                tailOverrideY = fullHideY;
+                SetAllPupilScale(1.0);
+                if (!_switchSwapped && (t - tDuckEnd) >= 0.10)
+                {
+                    _switchSwapped = true;
+                    ApplyCatPack(_switchTargetCat, saveSetting: true);
+                }
+            }
+            else if (t < tPeekEnd)
+            {
+                // Phase 4: Incoming cat's paws pop onto keyboard rim, then twitching ears & curious eyes peek over!
+                if (!_switchSwapped)
+                {
+                    _switchSwapped = true;
+                    ApplyCatPack(_switchTargetCat, saveSetting: true);
+                }
+                double lt = t - tPauseEnd;
+                double peekDur = tPeekEnd - tPauseEnd; // 0.52s
+                double pawU = Math.Min(1.0, lt / 0.18);
+                double pawEase = 1.0 - Math.Pow(1.0 - pawU, 3.0);
+                double pawBounce = Math.Sin(pawU * Math.PI) * -9.0;
+                leftPawOffsetY = (1.0 - pawEase) * 110.0 + pawBounce;
+                rightPawOffsetY = leftPawOffsetY;
+                leftPawInward = 0.22;
+                rightPawInward = 0.22;
+                armTubeOp = 0.0;
+
+                double headU = Math.Max(0.0, Math.Min(1.0, (lt - 0.06) / 0.24));
+                double headEase = 1.0 - Math.Pow(1.0 - headU, 2.8);
+                double peekOvershoot = Math.Sin(headU * Math.PI) * -10.0;
+                offsetY = fullHideY + (peekDropY - fullHideY) * headEase + peekOvershoot;
+                tailOverrideY = fullHideY; // Keep tail tucked behind desk until spring-up!
+
+                // Curious side-to-side eye glance & cute single-ear twitch while peeking!
+                double glanceT = Math.Max(0.0, (lt - 0.22) / Math.Max(0.01, peekDur - 0.22));
+                eyeX = Math.Sin(glanceT * Math.PI * 2.0) * _eyeMaxLookX * 0.72;
+                eyeY = -_eyeMaxLookY * 0.35;
+                headTiltDeg = Math.Sin(glanceT * Math.PI * 1.5) * 4.5;
+                earL = (glanceT > 0.25 && glanceT < 0.65) ? (-16.0 * Math.Sin(((glanceT - 0.25) / 0.40) * Math.PI)) : 0.0;
+                earR = 0.0;
+            }
+            else
+            {
+                // Phase 5: Light spring-up into seat + juicy Q-elastic settle + happy greeting!
+                double lt = t - tPeekEnd;
+                double springDur = tTotalEnd - tPeekEnd; // 0.56s
+                if (lt < 0.26)
+                {
+                    double u = lt / 0.26;
+                    double ease = 1.0 - Math.Pow(1.0 - u, 2.6);
+                    double overshootMax = isTallEars ? 4.0 : 9.0;
+                    double springStretch = isTallEars ? 0.022 : 0.042;
+                    double overshoot = Math.Sin(u * Math.PI) * -overshootMax;
+                    offsetY = peekDropY * (1.0 - ease) + overshoot;
+                    sqY = 1.0 + Math.Sin(u * Math.PI) * springStretch;
+                    sqX = 1.0 - Math.Sin(u * Math.PI) * (springStretch * 0.65);
+                    leftPawOffsetY = Math.Sin(u * Math.PI) * -8.0;
+                    rightPawOffsetY = leftPawOffsetY;
+                    leftPawInward = 0.22 * (1.0 - ease);
+                    rightPawInward = leftPawInward;
+                    armTubeOp = HandoverSmoothStep(0.32, 0.92, u);
+                    earL = 5.0 * Math.Sin(u * Math.PI);
+                    earR = -5.0 * Math.Sin(u * Math.PI);
+                    tailOverrideY = offsetY * 1.15;
+                }
+                else
+                {
+                    double st = lt - 0.26;
+                    double settleDur = springDur - 0.26; // 0.30s
+                    double u = Math.Min(1.0, st / settleDur);
+                    double damp = Math.Exp(-7.5 * st);
+                    double bounce = Math.Sin(st * Math.PI * 4.2) * damp;
+                    sqY = 1.0 - 0.065 * Math.Exp(-10.0 * st) + 0.025 * bounce;
+                    sqX = 1.0 + 0.042 * Math.Exp(-10.0 * st) - 0.015 * bounce;
+                    offsetY = Math.Max(0.0, 4.5 * Math.Exp(-10.0 * st));
+                    leftPawOffsetY = 0.0;
+                    rightPawOffsetY = 0.0;
+                    leftPawInward = 0.0;
+                    rightPawInward = 0.0;
+                    armTubeOp = 1.0;
+                    useHappyFace = (u < 0.62);
+                    double happyEnv = useHappyFace ? Math.Sin((u / 0.62) * Math.PI) : 0.0;
+                    earL = -16.0 * happyEnv;
+                    earR =  16.0 * happyEnv;
+                    headTiltDeg = Math.Sin(u * Math.PI) * 3.0;
+                    tailOverrideY = offsetY;
+                }
+            }
+
+            // Apply live visuals cleanly (100% real seated cat + live GPU ears + live GPU tail + all accessories!)
+            _shockFaceLayer.Visibility = Visibility.Collapsed;
+            _shockExclamation.Visibility = Visibility.Collapsed;
+            _spineShockFxView.Active = false;
+            _spineShockFxView.Visibility = Visibility.Collapsed;
+            _backBodyImg.OpacityMask = null;
+            if (_headImg.OpacityMask != null) _headImg.OpacityMask = null;
+            if (_headEarMesh != null && _headEarMesh.OpacityMask != null) _headEarMesh.OpacityMask = null;
+
+            bool hasHappy = (_activeCat != null && _activeCat.HasCustomHappy);
+            bool hasBlink = (_activeCat != null && _activeCat.HasCustomBlink);
+            int headExpr = 0;
+            if (useHappyFace)
+            {
+                headExpr = hasHappy ? 2 : 0;
+                _headImg.Source = hasHappy ? _imgHeadHappy : _imgHeadOpen;
+                _liveEyesLayer.Visibility = Visibility.Hidden;
+                _autoBlinkLayer.Visibility = Visibility.Collapsed;
+                _autoHappyLidLayer.Visibility = hasHappy ? Visibility.Collapsed : Visibility.Visible;
+                _autoHappyBlushLayer.Visibility = hasHappy ? Visibility.Collapsed : Visibility.Visible;
+            }
+            else if (useBlinkFace)
+            {
+                headExpr = hasBlink ? 1 : 0;
+                _headImg.Source = hasBlink ? _imgHeadBlink : _imgHeadOpen;
+                _liveEyesLayer.Visibility = Visibility.Hidden;
+                _autoBlinkLayer.Visibility = hasBlink ? Visibility.Collapsed : Visibility.Visible;
+                _autoHappyLidLayer.Visibility = Visibility.Collapsed;
+                _autoHappyBlushLayer.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                _headImg.Source = _imgHeadOpen;
+                _liveEyesLayer.Visibility = Visibility.Visible;
+                _autoBlinkLayer.Visibility = Visibility.Collapsed;
+                _autoHappyLidLayer.Visibility = Visibility.Collapsed;
+                _autoHappyBlushLayer.Visibility = Visibility.Collapsed;
+            }
+
+            _eyeLookX = eyeX; _eyeLookY = eyeY;
+            if (_leftPupilOffset != null) { _leftPupilOffset.X = eyeX; _leftPupilOffset.Y = eyeY; }
+            if (_rightPupilOffset != null) { _rightPupilOffset.X = eyeX; _rightPupilOffset.Y = eyeY; }
+            SetAllPupilScale(pupilScale);
+
+            if (_headEarMesh != null && _headEarMesh.IsReady)
+            {
+                _headEarMesh.SetExpression(headExpr);
+                if (Math.Abs(earL) > 0.15 || Math.Abs(earR) > 0.15)
+                {
+                    _headEarMesh.SnapEarAngles(earL, earR);
+                    _headEarMesh.Visibility = Visibility.Visible;
+                    _headImg.Opacity = 0.0;
+                }
+                else
+                {
+                    _headEarMesh.SnapEarAngles(0.0, 0.0);
+                    _headEarMesh.Visibility = Visibility.Collapsed;
+                    _headImg.Opacity = 1.0;
+                }
+            }
+
+            _bodyLeanAngle = leanDeg;
+            _bodyLeanShiftX = offsetX;
+            _bodyBreathScale.ScaleX = sqX;
+            _bodyBreathScale.ScaleY = sqY;
+            _bodyLeanRotate.Angle = leanDeg;
+            _bodyTranslate.X = offsetX;
+            _bodyTranslate.Y = offsetY;
+
+            double headOffY = offsetY + (1.0 - sqY) * 220.0;
+            _headRotate.Angle = headTiltDeg;
+            _headBodyLeanRotate.Angle = leanDeg;
+            _headTranslate.X = offsetX;
+            _headTranslate.Y = headOffY;
+
+            // Keep upper arm shoulders tucked behind chest mane whenever head/body lifts upward!
+            double armFollowY = Math.Min(0.0, headOffY);
+            _armsTranslate.X = 0;
+            _armsTranslate.Y = armFollowY;
+            double lIn = (320.0 - _leftPaw.RestX) * leftPawInward;
+            double rIn = (320.0 - _rightPaw.RestX) * rightPawInward;
+            _leftPaw.CurX = _leftPaw.RestX + lIn + offsetX * armTubeOp;
+            _leftPaw.CurY = _leftPaw.RestY + leftPawOffsetY - armFollowY;
+            _leftPaw.ArcLift = 0;
+            _rightPaw.CurX = _rightPaw.RestX + rIn + offsetX * armTubeOp;
+            _rightPaw.CurY = _rightPaw.RestY + rightPawOffsetY - armFollowY;
+            _rightPaw.ArcLift = 0;
+            UpdateArmGeometry(_leftPaw);
+            UpdateArmGeometry(_rightPaw);
+            _leftPaw.ArmFillPath.Opacity = armTubeOp;
+            _leftPaw.ArmStrokePath.Opacity = armTubeOp;
+            _rightPaw.ArmFillPath.Opacity = armTubeOp;
+            _rightPaw.ArmStrokePath.Opacity = armTubeOp;
+            _leftPaw.PawCapImg.Opacity = leftPawOp;
+            _rightPaw.PawCapImg.Opacity = rightPawOp;
+
+            if (_liveTailView != null && _liveTailView.HasTexture)
+            {
+                _liveTailView.Step(
+                    dt, _clock.Elapsed.TotalSeconds,
+                    isPetting: useHappyFace,
+                    isDrowsy: false,
+                    sleepCurve: 0.0,
+                    bodyLeanX: offsetX,
+                    bodyBreathY: tailOverrideY,
+                    sleepBreathPhase: 0.0,
+                    focusLevel: 0.0);
+            }
+
+            _backBodyImg.Opacity = seatedOpacity;
+            _armsLayer.Opacity = seatedOpacity;
+            _headGroup.Opacity = seatedOpacity;
+        }
+
+        private void UpdateCustomClipSwitchTransition(double t, AnimClip outClip, AnimClip inClip)
+        {
+            double outDur = (outClip != null) ? Math.Max(0.45, outClip.TotalDuration) : 1.0;
             double tWaitStart = outDur;
-            double tWalkInStart = tWaitStart + SwitchWaitDur; // Exact 1.0s empty desk pause!
-            double inDur = (inClip != null) ? Math.Max(0.45, inClip.TotalDuration) : (SwitchWalkInDur + SwitchSitDur);
-            double tSitStart = tWalkInStart + SwitchWalkInDur;
+            double tWalkInStart = tWaitStart + 0.55;
+            double inDur = (inClip != null) ? Math.Max(0.45, inClip.TotalDuration) : 1.0;
             double tEnd = tWalkInStart + inDur;
 
-            // Desk keyboard & mouse stay 100% locked and motionless across every frame!
-            const double baseBottomY = 556.0;
-            const double centerX = 324.0;
-            double seatedOpacity = 0.0;
-            double seatedOffsetX = 0.0;
-            double seatedOffsetY = 0.0;
-            double seatedSqX = 1.0;
-            double seatedSqY = 1.0;
-            double seatedLean = 0.0;
-            double seatedPawLift = 0.0;
-            bool showFallbackShock = false;
-            bool useRunBottomMask = false;
-            double fallbackEyeX = 0.0;
-            double fallbackPupilScale = 1.0;
-
+            ApplyDeskHandoverClip(false);
             _spineHandoverView.Reset();
+            _spineHandoverView.Visibility = Visibility.Collapsed;
             _spineShockFxView.Active = false;
             _spineShockFxView.Visibility = Visibility.Collapsed;
             _clipAnimImg.Visibility = Visibility.Collapsed;
+            _backBodyImg.Opacity = 0.0;
+            _armsLayer.Opacity = 0.0;
+            _headGroup.Opacity = 0.0;
 
             if (outClip != null && t < tWaitStart)
             {
-                // Direct user-imported LEAVE animation clip (PNG sequence / transparent GIF / sprite sheet)!
-                double fadeOut = (outDur - t < 0.14) ? Math.Max(0.0, (outDur - t) / 0.14) : 1.0;
-                SetClipAnimFrame(outClip, t, fadeOut);
-            }
-            else if (outClip == null && t < tRunOutStart)
-            {
-                // Phase 1: LEFT-looking startled pose + crouch-jump-tremble + bouncy red '!'
-                double st = t;
-                double jumpY = 0, sqY = 1.0, sqX = 1.0, shakeX = 0;
-                if (st < 0.06)
-                {
-                    double u = st / 0.06;
-                    sqY = 1.0 - u * 0.09; sqX = 1.0 + u * 0.06;
-                }
-                else if (st < 0.30)
-                {
-                    double u = (st - 0.06) / 0.24;
-                    double arc = Math.Sin(u * Math.PI);
-                    jumpY = -arc * 36.0;
-                    sqY = 1.0 + arc * 0.09;
-                    sqX = 1.0 - arc * 0.05;
-                }
-                else
-                {
-                    shakeX = Math.Sin(st * 66.0) * 5.0;
-                    jumpY = Math.Cos(st * 58.0) * 2.0;
-                    sqY = 1.0 + Math.Sin(st * 30.0) * 0.018;
-                    sqX = 2.0 - sqY;
-                }
-
-                double exclPop = (st < 0.16)
-                    ? (0.2 + 1.15 * Math.Sin((st / 0.16) * Math.PI * 0.72))
-                    : (1.0 + Math.Sin(st * 28.0) * 0.06);
-
-                if (outRig != null)
-                {
-                    _spineHandoverView.SetKeyPose1(outRig.Pose0, centerX + shakeX, baseBottomY + jumpY, outRig.KeyScale,
-                        sqX, sqY, -2.2 + Math.Sin(st * 44.0) * 1.5, 1.0);
-                    _spineShockFxView.Active = true;
-                    _spineShockFxView.FxX = (_switchOutgoingCat != null ? _switchOutgoingCat.ShockFxX : 128.0) + shakeX;
-                    _spineShockFxView.FxY = (_switchOutgoingCat != null ? _switchOutgoingCat.ShockFxY : 118.0) + jumpY;
-                    _spineShockFxView.PopScale = Math.Max(0.2, exclPop) * 1.42;
-                    _spineShockFxView.RotDeg = -12.0 + Math.Sin(st * 40.0) * 5.0;
-                    _spineShockFxView.Visibility = Visibility.Visible;
-                }
-                else
-                {
-                    // Automatic graceful fallback for custom cats without spine/ folder!
-                    seatedOpacity = 1.0;
-                    seatedOffsetX = shakeX;
-                    seatedOffsetY = jumpY;
-                    seatedSqX = sqX;
-                    seatedSqY = sqY;
-                    seatedLean = -2.2 + Math.Sin(st * 44.0) * 1.5;
-                    seatedPawLift = 16.0;
-                    showFallbackShock = true;
-                    fallbackEyeX = -_eyeMaxLookX;
-                    fallbackPupilScale = 0.80;
-                    _shockExclScale.ScaleX = Math.Max(0.2, exclPop);
-                    _shockExclScale.ScaleY = Math.Max(0.2, exclPop);
-                    _shockExclRotate.Angle = -12.0 + Math.Sin(st * 40.0) * 5.0;
-                }
-            }
-            else if (outClip == null && t < tWaitStart)
-            {
-                // Phase 2: Turn launch -> 60 FPS Spine-2D Rotary Gallop off RIGHT (or bouncy hop-out fallback!)
-                double lt = t - tRunOutStart;
-                if (outRig != null)
-                {
-                    const double turnDur = 0.26;
-                    if (lt < turnDur)
-                    {
-                        double u = lt / turnDur;
-                        double arc = Math.Sin(u * Math.PI);
-                        double x = centerX + u * 36.0;
-                        double opTurn = (u < 0.72) ? 1.0 : (1.0 - (u - 0.72) / 0.28);
-                        _spineHandoverView.SetKeyPose1(outRig.Pose1, x, baseBottomY - arc * 22.0, outRig.KeyScale,
-                            1.0 + arc * 0.05, 1.0 - arc * 0.04, u * 7.0, opTurn);
-
-                        if (u > 0.62)
-                        {
-                            double fu = (u - 0.62) / 0.38;
-                            _spineHandoverView.SetQuad(outRig, x + 20.0, 412.0 - arc * 18.0, outRig.QuadScale,
-                                1 /* gallop */, 0.4, 0.0, -4.0, 1.0, 1.0, true, fu);
-                        }
-                    }
-                    else
-                    {
-                        double rt = lt - turnDur;
-                        double runDur = SwitchRunOutDur - turnDur; // 0.89s
-                        double u = Math.Min(1.0, rt / runDur);
-                        double ease = Math.Pow(u, 1.22);
-                        double x = (centerX + 56.0) + ease * 430.0;
-                        double ph = 0.4 + rt * 16.0;
-                        double gallopArc = Math.Sin(ph);
-                        double y = 414.0 - Math.Max(0.0, gallopArc) * 28.0;
-                        double pitch = Math.Cos(ph) * 8.0;
-                        double sx = 1.0 + gallopArc * 0.055;
-                        double sy = 1.0 - gallopArc * 0.04;
-                        double op = (u < 0.56) ? 1.0 : Math.Max(0.0, 1.0 - (u - 0.56) / 0.44);
-
-                        _spineHandoverView.SetDust(x - 86.0, 524.0, rt, op);
-                        _spineHandoverView.SetQuad(outRig, x, y, outRig.QuadScale,
-                            1 /* gallop */, ph, 0.0, pitch, sx, sy, true, op);
-                    }
-                }
-                else
-                {
-                    double u = Math.Min(1.0, lt / SwitchRunOutDur);
-                    double ease = Math.Pow(u, 1.35);
-                    double hop = Math.Abs(Math.Sin(u * Math.PI * 4.5)) * 28.0;
-                    seatedOffsetX = ease * 460.0;
-                    seatedOffsetY = -hop;
-                    seatedLean = 11.0;
-                    seatedSqX = 1.05;
-                    seatedSqY = 0.96;
-                    seatedPawLift = 26.0;
-                    seatedOpacity = (u < 0.55) ? 1.0 : Math.Max(0.0, 1.0 - (u - 0.55) / 0.45);
-                    useRunBottomMask = true;
-                    fallbackEyeX = _eyeMaxLookX;
-                }
+                SetClipAnimFrame(outClip, t, 1.0);
             }
             else if (t < tWalkInStart)
             {
-                // Phase 3: Exact 1.0-second pause — empty desk with stationary keyboard & mouse!
-                SetAllPupilScale(1.0);
-                if (!_switchSwapped && (t - tWaitStart) >= 0.45)
+                if (!_switchSwapped && (t - tWaitStart) >= 0.20)
                 {
                     _switchSwapped = true;
                     ApplyCatPack(_switchTargetCat, saveSetting: true);
@@ -2890,163 +3152,17 @@ namespace RagdollClack
             }
             else if (inClip != null && t < tEnd)
             {
-                // Direct user-imported ENTER animation clip with smooth crossfade into the live interactive seated cat!
                 if (!_switchSwapped)
                 {
                     _switchSwapped = true;
                     ApplyCatPack(_switchTargetCat, saveSetting: true);
                 }
-                double lt = t - tWalkInStart;
-                double fadeWindow = Math.Min(0.20, inDur * 0.25);
-                double rem = tEnd - t;
-                double clipOp = (lt < 0.10) ? (lt / 0.10) : ((rem < fadeWindow) ? Math.Max(0.0, rem / fadeWindow) : 1.0);
-                SetClipAnimFrame(inClip, lt, clipOp);
-                if (rem < fadeWindow)
-                {
-                    seatedOpacity = 1.0 - Math.Max(0.0, rem / fadeWindow);
-                }
-            }
-            else if (inClip == null && t < tSitStart)
-            {
-                // Phase 4: Incoming cat enters from LEFT using 60 FPS Spine-2D walk (or bouncy walk-in fallback!)
-                if (!_switchSwapped)
-                {
-                    _switchSwapped = true;
-                    ApplyCatPack(_switchTargetCat, saveSetting: true);
-                }
-                double lt = t - tWalkInStart;
-                double u = Math.Min(1.0, lt / SwitchWalkInDur);
-                if (inRig != null)
-                {
-                    double ease = 1.0 - Math.Pow(1.0 - u, 1.75);
-                    double startX = -155.0;
-                    double endX = 310.0;
-                    double x = startX + ease * (endX - startX);
-                    double dist = x - startX;
-                    double ph = (dist / 172.0) * Math.PI * 2.0; // Distance-locked stride!
-                    double walkBob = Math.Abs(Math.Sin(ph)) * 7.5 * (1.0 - u * 0.35);
-                    double op = (u < 0.18) ? (u / 0.18) : 1.0;
-
-                    _spineHandoverView.SetQuad(inRig, x, 418.0 - walkBob, inRig.QuadScale,
-                        0 /* walk */, ph, 0.0, Math.Sin(ph) * 1.4, 1.0, 1.0, false, op);
-                }
-                else
-                {
-                    double ease = 1.0 - Math.Pow(1.0 - u, 2.0);
-                    double hop = Math.Abs(Math.Sin(u * Math.PI * 4.0)) * 18.0 * (1.0 - u * 0.4);
-                    seatedOffsetX = -440.0 * (1.0 - ease);
-                    seatedOffsetY = -hop;
-                    seatedLean = 4.0 * (1.0 - ease);
-                    seatedPawLift = 18.0 * (1.0 - u);
-                    seatedOpacity = (u < 0.20) ? (u / 0.20) : 1.0;
-                    useRunBottomMask = true;
-                }
-            }
-            else if (inClip == null && t < tEnd)
-            {
-                // Phase 5: 60 FPS hind-leg sit fold -> 3/4 sit pose (_6) -> smooth Q-elastic settle into LIVE seated cat!
-                double lt = t - tSitStart;
-                if (inRig != null)
-                {
-                    if (lt < 0.40)
-                    {
-                        double u = lt / 0.40;
-                        double ease = 1.0 - Math.Pow(1.0 - u, 2.2);
-                        double x = 310.0 + ease * 14.0;
-                        double fold = ease;
-                        double opQuad = (u < 0.72) ? 1.0 : (1.0 - (u - 0.72) / 0.28);
-                        _spineHandoverView.SetQuad(inRig, x, 418.0 + fold * 14.0, inRig.QuadScale,
-                            2 /* sit_fold */, 0.0, fold, -fold * 16.0, 1.0 - fold * 0.06, 1.0 + fold * 0.03, false, opQuad);
-                        if (u > 0.68)
-                        {
-                            double bu = (u - 0.68) / 0.32;
-                            _spineHandoverView.SetKeyPose1(inRig.Pose6, centerX, baseBottomY, inRig.KeyScale, 1.0, 1.0, 0.0, bu);
-                        }
-                    }
-                    else if (lt < 0.66)
-                    {
-                        double u = (lt - 0.40) / 0.26;
-                        double blend = Math.Max(0.0, (u - 0.35) / 0.65);
-                        double drop = Math.Sin(u * Math.PI) * 5.0;
-                        _spineHandoverView.SetKeyPose1(inRig.Pose6, centerX, baseBottomY + drop, inRig.KeyScale,
-                            1.0 + Math.Sin(u * Math.PI) * 0.03, 1.0 - Math.Sin(u * Math.PI) * 0.04, 0.0, 1.0 - blend);
-                        seatedOpacity = blend;
-                        seatedSqX = 1.0 + Math.Sin(u * Math.PI) * 0.04;
-                        seatedSqY = 1.0 - Math.Sin(u * Math.PI) * 0.05;
-                        seatedOffsetY = drop;
-                        seatedPawLift = 18.0 * (1.0 - blend);
-                    }
-                    else
-                    {
-                        double st = lt - 0.66;
-                        double damp = Math.Exp(-6.5 * st);
-                        double bounce = Math.Sin(st * Math.PI * 4.5) * damp;
-                        seatedOpacity = 1.0;
-                        seatedSqY = 1.0 - 0.06 * Math.Exp(-9.0 * st) + 0.025 * bounce;
-                        seatedSqX = 1.0 + 0.04 * Math.Exp(-9.0 * st) - 0.015 * bounce;
-                        seatedOffsetY = Math.Max(0.0, 4.0 * Math.Exp(-9.0 * st));
-                        seatedPawLift = 0.0;
-                    }
-                }
-                else
-                {
-                    double damp = Math.Exp(-5.5 * lt);
-                    double bounce = Math.Sin(lt * Math.PI * 4.0) * damp;
-                    seatedOpacity = 1.0;
-                    seatedSqY = 1.0 - 0.07 * Math.Exp(-7.5 * lt) + 0.028 * bounce;
-                    seatedSqX = 1.0 + 0.05 * Math.Exp(-7.5 * lt) - 0.018 * bounce;
-                    seatedOffsetY = Math.Max(0.0, 5.0 * Math.Exp(-7.5 * lt));
-                    seatedPawLift = 0.0;
-                }
+                SetClipAnimFrame(inClip, t - tWalkInStart, 1.0);
             }
             else
             {
                 FinishSwitchTransition();
-                return;
             }
-
-            // Trigger crisp hardware-accelerated 60 FPS WPF repaint of Spine-2D rig & shock FX!
-            _spineHandoverView.InvalidateVisual();
-            if (_spineShockFxView.Active) _spineShockFxView.InvalidateVisual();
-
-            // Sync live seated cat layers cleanly
-            _shockFaceLayer.Visibility = showFallbackShock ? Visibility.Visible : Visibility.Collapsed;
-            _shockExclamation.Visibility = showFallbackShock ? Visibility.Visible : Visibility.Collapsed;
-            _backBodyImg.OpacityMask = useRunBottomMask ? _runFadeBottomMask : null;
-            _headImg.Source = _imgHeadOpen;
-            _liveEyesLayer.Visibility = Visibility.Visible;
-            _eyeLookX = fallbackEyeX; _eyeLookY = 0;
-            if (_leftPupilOffset != null) { _leftPupilOffset.X = fallbackEyeX; _leftPupilOffset.Y = 0; }
-            if (_rightPupilOffset != null) { _rightPupilOffset.X = fallbackEyeX; _rightPupilOffset.Y = 0; }
-            SetAllPupilScale(fallbackPupilScale);
-
-            _bodyLeanAngle = seatedLean;
-            _bodyLeanShiftX = seatedOffsetX;
-            _bodyBreathScale.ScaleX = seatedSqX;
-            _bodyBreathScale.ScaleY = seatedSqY;
-            _bodyLeanRotate.Angle = seatedLean;
-            _bodyTranslate.X = seatedOffsetX;
-            _bodyTranslate.Y = seatedOffsetY;
-
-            _headRotate.Angle = 0;
-            _headBodyLeanRotate.Angle = seatedLean;
-            _headTranslate.X = seatedOffsetX;
-            _headTranslate.Y = seatedOffsetY + (1.0 - seatedSqY) * 240.0;
-
-            _armsTranslate.X = 0;
-            _armsTranslate.Y = seatedOffsetY;
-            _leftPaw.CurX = _leftPaw.RestX + seatedOffsetX;
-            _leftPaw.CurY = _leftPaw.RestY - seatedPawLift;
-            _leftPaw.ArcLift = 0;
-            _rightPaw.CurX = _rightPaw.RestX + seatedOffsetX;
-            _rightPaw.CurY = _rightPaw.RestY - seatedPawLift;
-            _rightPaw.ArcLift = 0;
-            UpdateArmGeometry(_leftPaw);
-            UpdateArmGeometry(_rightPaw);
-
-            _backBodyImg.Opacity = seatedOpacity;
-            _armsLayer.Opacity = seatedOpacity;
-            _headGroup.Opacity = seatedOpacity;
         }
 
         private void ApplyScaleAndBounds(bool preservePosition)
@@ -3102,12 +3218,25 @@ namespace RagdollClack
             _clipAnimImg.Visibility = Visibility.Collapsed;
             _spineShockFxView.Active = false;
             _spineShockFxView.Visibility = Visibility.Collapsed;
+            ApplyDeskHandoverClip(false);
             _shockFaceLayer.Visibility = Visibility.Collapsed;
             _shockExclamation.Visibility = Visibility.Collapsed;
             _backBodyImg.OpacityMask = null;
             _backBodyImg.Opacity = 1.0;
             _armsLayer.Opacity = 1.0;
             _headGroup.Opacity = 1.0;
+            _headImg.Opacity = 1.0;
+            if (_headEarMesh != null)
+            {
+                _headEarMesh.SnapEarAngles(0.0, 0.0);
+                _headEarMesh.Visibility = Visibility.Collapsed;
+            }
+            _leftPaw.ArmFillPath.Opacity = 1.0;
+            _leftPaw.ArmStrokePath.Opacity = 1.0;
+            _rightPaw.ArmFillPath.Opacity = 1.0;
+            _rightPaw.ArmStrokePath.Opacity = 1.0;
+            _leftPaw.PawCapImg.Opacity = 1.0;
+            _rightPaw.PawCapImg.Opacity = 1.0;
             _armsTranslate.X = 0; _armsTranslate.Y = 0;
             _bodyTranslate.X = 0; _bodyTranslate.Y = 0;
             _headTranslate.X = 0; _headTranslate.Y = 0;
@@ -5714,7 +5843,7 @@ namespace RagdollClack
     internal sealed class SpineShockFxView : FrameworkElement
     {
         public bool Active;
-        public double FxX, FxY, PopScale, RotDeg;
+        public double FxX = 0, FxY = 0, PopScale = 1.0, RotDeg = 0;
 
         private static readonly Geometry ExclBarGeo = FreezeGeo(Geometry.Parse("M -7.5,-42 C -7.5,-49 7.5,-49 7.5,-42 L 4.5,-12 C 4,-7 -4,-7 -4.5,-12 Z"));
         private static readonly Brush RedFill = FreezeBrush(new SolidColorBrush(Color.FromRgb(232, 36, 36)));
