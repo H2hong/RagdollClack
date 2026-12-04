@@ -286,9 +286,10 @@ namespace RagdollClack
 
         // Active breed limb tuning
 
-        // Sound players
+        // Sound players & low-latency polyphonic keyboard/mouse mixer
         private SoundPlayer _sndClack;
         private SoundPlayer _sndPet;
+        private KeyboardAudioEngine _audioEngine;
 
         // Visual hierarchy (Z-ordered cleanly so keyboard NEVER moves!)
         private readonly Canvas _rootCanvas;
@@ -2161,6 +2162,34 @@ namespace RagdollClack
             // Sound effects
             _sndClack = LoadSound("clack.wav");
             _sndPet = LoadSound("pet.wav");
+            _audioEngine = new KeyboardAudioEngine(startAudioOutput: !_selfTest);
+            ApplyAudioSettings();
+        }
+
+        internal void ApplyAudioSettings()
+        {
+            if (_audioEngine != null)
+            {
+                _audioEngine.Configure(_settings.TypingSoundProfile, _settings.TypingSoundVolume);
+            }
+        }
+
+        internal void PreviewTypingSwitch(string profileId)
+        {
+            if (_audioEngine != null)
+            {
+                _audioEngine.Configure(profileId, _settings.TypingSoundVolume);
+                _audioEngine.PlayPreview(profileId);
+            }
+        }
+
+        internal void PreviewMouseClick()
+        {
+            if (_audioEngine != null)
+            {
+                _audioEngine.Configure(_settings.TypingSoundProfile, _settings.TypingSoundVolume);
+                _audioEngine.PlayMouseClick(isRightButton: false, isUp: false);
+            }
         }
 
         private void ApplyCatPack(CatPack cat, bool saveSetting)
@@ -4416,20 +4445,36 @@ namespace RagdollClack
                 }
             }
 
-            if (isFirstPress && _settings.TypingSound && _sndClack != null)
+            if (isFirstPress && _settings.TypingSound)
             {
-                try { _sndClack.Play(); } catch { }
+                if (_audioEngine != null)
+                {
+                    int audioVk = _settings.PrivacyMode ? 0x41 : vkCode;
+                    double pan = (_settings.PrivacyMode || key == null) ? 0.0 : ((key.CenterX - 320.0) / 220.0);
+                    _audioEngine.PlayKeyDown(audioVk, pan);
+                }
+                else if (_sndClack != null)
+                {
+                    try { _sndClack.Play(); } catch { }
+                }
             }
         }
 
         private void HandleGlobalKeyUp(int vkCode)
         {
             MarkUserActivity();
-            _heldVks.Remove(vkCode);
+            bool wasHeld = _heldVks.Remove(vkCode);
             KeyDef key;
-            if (_vkToKey.TryGetValue(vkCode, out key))
+            bool mapped = _vkToKey.TryGetValue(vkCode, out key);
+            if (mapped)
             {
                 key.IsHeld = false;
+            }
+            if (wasHeld && !_settings.Paused && _settings.TypingSound && _settings.TypingKeyUpSound && _audioEngine != null)
+            {
+                int audioVk = _settings.PrivacyMode ? 0x41 : vkCode;
+                double pan = (_settings.PrivacyMode || !mapped || key == null) ? 0.0 : ((key.CenterX - 320.0) / 220.0);
+                _audioEngine.PlayKeyUp(audioVk, pan);
             }
             // Release any lingering held keycap bubble so it smoothly floats up and fades out
             for (int i = 0; i < _popups.Count; i++)
@@ -4575,6 +4620,18 @@ namespace RagdollClack
                 _eyeInputFromKeyboard = false;
                 _idleGlanceActive = false;
                 RecordGachaInput(isKey: false);
+                if (_settings.MouseClickSound && _audioEngine != null)
+                {
+                    _audioEngine.PlayMouseClick(isRightButton: (msg == WM_RBUTTONDOWN), isUp: false);
+                }
+            }
+            else if (msg == WM_LBUTTONUP || msg == WM_RBUTTONUP)
+            {
+                if (_settings.MouseClickSound && _settings.TypingKeyUpSound && _audioEngine != null)
+                {
+                    _audioEngine.PlayMouseClick(isRightButton: (msg == WM_RBUTTONUP), isUp: true);
+                }
+                return;
             }
 
             if ((!HasDesktopSurface && !_selfTest) || _switchActive || _isDragging) return;
@@ -5358,6 +5415,11 @@ namespace RagdollClack
             if (_timer != null) _timer.Stop();
             if (_gacha != null) _gacha.SaveNow();
             if (_keyStats != null) _keyStats.SaveNow();
+            if (_audioEngine != null)
+            {
+                try { _audioEngine.Dispose(); } catch { }
+                _audioEngine = null;
+            }
             if (_rawMouse != null)
             {
                 try { _rawMouse.Dispose(); } catch { }

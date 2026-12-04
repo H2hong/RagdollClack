@@ -16,7 +16,9 @@ namespace RagdollClack
         private const int WM_SYSKEYUP = 0x0105;
         private const int WM_MOUSEMOVE = 0x0200;
         private const int WM_LBUTTONDOWN = 0x0201;
+        private const int WM_LBUTTONUP = 0x0202;
         private const int WM_RBUTTONDOWN = 0x0204;
+        private const int WM_RBUTTONUP = 0x0205;
         private const int WM_MOUSEWHEEL = 0x020A;
         private const int VK_CONTROL = 0x11;
         private const int VK_MENU = 0x12;
@@ -155,7 +157,7 @@ namespace RagdollClack
                         }
                     }
                 }
-                else if (msg == WM_MOUSEMOVE || msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN)
+                else if (msg == WM_MOUSEMOVE || msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP || msg == WM_RBUTTONDOWN || msg == WM_RBUTTONUP)
                 {
                     long nowTick = _clock.ElapsedMilliseconds;
                     if (msg != WM_MOUSEMOVE || (nowTick - _lastMouseHookTick) >= 18)

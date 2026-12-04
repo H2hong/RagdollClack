@@ -222,6 +222,10 @@ namespace RagdollClack
         public bool Paused = false;
         public bool InteractionSound = true;
         public bool TypingSound = false;
+        public string TypingSoundProfile = "mahjong"; // "mahjong", "blue", "red", "topre"
+        public int TypingSoundVolume = 70;            // 0..100
+        public bool TypingKeyUpSound = true;
+        public bool MouseClickSound = false;
         public double Left = double.NaN;
         public double Top = double.NaN;
         public bool ReadOnlyMode = false;
@@ -274,6 +278,10 @@ namespace RagdollClack
                     case "Paused": if (bool.TryParse(v, out b)) s.Paused = b; break;
                     case "InteractionSound": if (bool.TryParse(v, out b)) s.InteractionSound = b; break;
                     case "TypingSound": if (bool.TryParse(v, out b)) s.TypingSound = b; break;
+                    case "TypingSoundProfile": if (!string.IsNullOrEmpty(v)) s.TypingSoundProfile = KeyboardAudioEngine.NormalizeProfileId(v); break;
+                    case "TypingSoundVolume": if (int.TryParse(v, out n)) s.TypingSoundVolume = Math.Max(0, Math.Min(100, n)); break;
+                    case "TypingKeyUpSound": if (bool.TryParse(v, out b)) s.TypingKeyUpSound = b; break;
+                    case "MouseClickSound": if (bool.TryParse(v, out b)) s.MouseClickSound = b; break;
                     case "Left": if (double.TryParse(v, out d)) s.Left = d; break;
                     case "Top": if (double.TryParse(v, out d)) s.Top = d; break;
                 }
@@ -303,6 +311,10 @@ namespace RagdollClack
                 "Paused=" + Paused,
                 "InteractionSound=" + InteractionSound,
                 "TypingSound=" + TypingSound,
+                "TypingSoundProfile=" + KeyboardAudioEngine.NormalizeProfileId(TypingSoundProfile),
+                "TypingSoundVolume=" + Math.Max(0, Math.Min(100, TypingSoundVolume)),
+                "TypingKeyUpSound=" + TypingKeyUpSound,
+                "MouseClickSound=" + MouseClickSound,
                 "Left=" + (double.IsNaN(Left) ? "" : Left.ToString("F0")),
                 "Top=" + (double.IsNaN(Top) ? "" : Top.ToString("F0")),
             };

@@ -1352,16 +1352,6 @@ namespace RagdollClack
                     }));
                     togCount++;
                 }
-                if (MatchesQuery("打字音效", "敲击", "clack", "sound"))
-                {
-                    togWrap.Children.Add(BuildTogglePill("打字轻敲音效", st.TypingSound, () =>
-                    {
-                        st.TypingSound = !st.TypingSound;
-                        st.Save();
-                        RebuildContent();
-                    }));
-                    togCount++;
-                }
                 if (_ownerPet.Gacha != null && MatchesQuery("计数", "盲盒", "counter", "桌面计数"))
                 {
                     togWrap.Children.Add(BuildTogglePill("桌面迷你计数", _ownerPet.Gacha.SaveData.ShowMiniCounter, () =>
@@ -1372,6 +1362,14 @@ namespace RagdollClack
                         RebuildContent();
                     }));
                     togCount++;
+                }
+
+                if ((_activeTab == "settings" || searching) &&
+                    MatchesQuery("音效", "打字", "轴体", "麻将", "青轴", "红轴", "静电容", "鼠标", "点击", "音量", "回弹", "sound", "clack", "audio", "switch"))
+                {
+                    AddSectionHeader("键盘与鼠标音效", "多声道混音 · 按下/回弹双段音 · 点击轴体即刻试听");
+                    _contentHost.Children.Add(BuildAudioControl(st));
+                    totalRendered++;
                 }
 
                 if ((_activeTab == "settings" || searching) &&
@@ -2393,6 +2391,163 @@ namespace RagdollClack
             if (description != null) pill.ToolTip = description;
             pill.MouseLeftButtonUp += (s, e) => onToggle();
             return pill;
+        }
+
+        private Border BuildAudioControl(AppSettings settings)
+        {
+            var box = new Border
+            {
+                CornerRadius = new CornerRadius(11), Padding = new Thickness(12, 10, 12, 10),
+                Margin = new Thickness(0, 0, 0, 10), Background = CardBg,
+                BorderBrush = CardBorder, BorderThickness = new Thickness(1)
+            };
+            var panel = new StackPanel();
+
+            // Row 1: Independent sound toggles
+            var toggleRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
+            toggleRow.Children.Add(BuildTogglePill("键盘打字音效", settings.TypingSound, () =>
+            {
+                settings.TypingSound = !settings.TypingSound;
+                settings.Save();
+                if (settings.TypingSound) _ownerPet.PreviewTypingSwitch(settings.TypingSoundProfile);
+                RebuildContent();
+            }));
+            toggleRow.Children.Add(BuildTogglePill("抬键回弹音", settings.TypingKeyUpSound, () =>
+            {
+                settings.TypingKeyUpSound = !settings.TypingKeyUpSound;
+                settings.Save();
+                RebuildContent();
+            }));
+            toggleRow.Children.Add(BuildTogglePill("鼠标微动音效", settings.MouseClickSound, () =>
+            {
+                settings.MouseClickSound = !settings.MouseClickSound;
+                settings.Save();
+                if (settings.MouseClickSound) _ownerPet.PreviewMouseClick();
+                RebuildContent();
+            }));
+            panel.Children.Add(toggleRow);
+
+            // Row 2: 4 Classic Mechanical Switch presets (click to switch & preview immediately!)
+            var switchGrid = new Grid { Margin = new Thickness(0, 2, 0, 8) };
+            for (int i = 0; i < KeyboardAudioEngine.Profiles.Length; i++)
+            {
+                switchGrid.ColumnDefinitions.Add(new ColumnDefinition());
+            }
+            string activeId = KeyboardAudioEngine.NormalizeProfileId(settings.TypingSoundProfile);
+            for (int i = 0; i < KeyboardAudioEngine.Profiles.Length; i++)
+            {
+                var prof = KeyboardAudioEngine.Profiles[i];
+                var chipStack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+                chipStack.Children.Add(new TextBlock
+                {
+                    Text = prof.Name,
+                    FontFamily = UiFont,
+                    FontSize = 11.8,
+                    FontWeight = FontWeights.SemiBold,
+                    HorizontalAlignment = HorizontalAlignment.Center
+                });
+                chipStack.Children.Add(new TextBlock
+                {
+                    Text = prof.Tagline,
+                    FontFamily = UiFont,
+                    FontSize = 9.5,
+                    Opacity = 0.72,
+                    Margin = new Thickness(0, 1, 0, 0),
+                    HorizontalAlignment = HorizontalAlignment.Center
+                });
+
+                var rb = new RadioButton
+                {
+                    Style = ControlCenterTheme.EditorStyle("ThemeChoice"),
+                    Content = chipStack,
+                    IsChecked = (prof.Id == activeId),
+                    GroupName = "TypingSwitchProfile",
+                    Padding = new Thickness(6, 6, 6, 6),
+                    Margin = new Thickness(i == 0 ? 0 : 3, 0, i == KeyboardAudioEngine.Profiles.Length - 1 ? 0 : 3, 0),
+                    ToolTip = prof.Name + " — " + prof.Tagline + "（点击切换并试听）"
+                };
+                string capturedId = prof.Id;
+                rb.Checked += (s, e) =>
+                {
+                    settings.TypingSoundProfile = capturedId;
+                    settings.Save();
+                    _ownerPet.PreviewTypingSwitch(capturedId);
+                };
+                rb.PreviewMouseLeftButtonDown += (s, e) =>
+                {
+                    if (rb.IsChecked == true)
+                    {
+                        _ownerPet.PreviewTypingSwitch(capturedId);
+                    }
+                };
+                Grid.SetColumn(rb, i);
+                switchGrid.Children.Add(rb);
+            }
+            panel.Children.Add(switchGrid);
+
+            // Row 3: Master volume slider + preview button
+            var volRow = new DockPanel();
+            var label = new TextBlock
+            {
+                Text = "键鼠音量", FontFamily = UiFont, FontSize = 12,
+                Foreground = TextSecondary, VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 12, 0)
+            };
+            volRow.Children.Add(label);
+
+            var previewBtn = new Border
+            {
+                CornerRadius = new CornerRadius(7),
+                Padding = new Thickness(9, 4, 9, 4),
+                Margin = new Thickness(8, 0, 0, 0),
+                Background = CardActiveBg,
+                BorderBrush = CardActiveBorder,
+                BorderThickness = new Thickness(1),
+                Cursor = Cursors.Hand,
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock
+                {
+                    Text = "试听", FontFamily = UiFont, FontSize = 11.5,
+                    FontWeight = FontWeights.SemiBold, Foreground = Accent
+                }
+            };
+            previewBtn.MouseLeftButtonUp += (s, e) =>
+            {
+                _ownerPet.PreviewTypingSwitch(settings.TypingSoundProfile);
+                e.Handled = true;
+            };
+            DockPanel.SetDock(previewBtn, Dock.Right);
+            volRow.Children.Add(previewBtn);
+
+            var valText = new TextBlock
+            {
+                Text = settings.TypingSoundVolume + "%", FontFamily = UiFont, FontSize = 12.5,
+                FontWeight = FontWeights.Bold, Foreground = Accent, Width = 38,
+                TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center
+            };
+            DockPanel.SetDock(valText, Dock.Right);
+            volRow.Children.Add(valText);
+
+            var slider = new Slider
+            {
+                Style = ControlCenterTheme.EditorStyle("AdjustmentSlider"),
+                Minimum = 0, Maximum = 100, Value = settings.TypingSoundVolume,
+                IsSnapToTickEnabled = true, TickFrequency = 1, SmallChange = 2, LargeChange = 10,
+                IsMoveToPointEnabled = true, ToolTip = "调节键盘打字音效与鼠标微动音效的音量"
+            };
+            AutomationProperties.SetName(slider, "键鼠音效音量");
+            slider.ValueChanged += (s, e) =>
+            {
+                settings.TypingSoundVolume = (int)Math.Round(e.NewValue);
+                valText.Text = settings.TypingSoundVolume + "%";
+                _ownerPet.ApplyAudioSettings();
+                settings.Save();
+            };
+            volRow.Children.Add(slider);
+            panel.Children.Add(volRow);
+
+            box.Child = panel;
+            return box;
         }
 
         private Border BuildAppearanceControl(AppSettings settings)

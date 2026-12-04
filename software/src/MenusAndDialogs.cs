@@ -754,6 +754,22 @@ namespace RagdollClack
 
             AddDivider();
 
+            AddToggleItem("打字音效", st.TypingSound, () =>
+            {
+                st.TypingSound = !st.TypingSound;
+                st.Save();
+                if (st.TypingSound) _ownerPet.PreviewTypingSwitch(st.TypingSoundProfile);
+                _ownerPet.RefreshPaletteIfVisible();
+                Hide();
+            });
+            AddToggleItem("鼠标点击音效", st.MouseClickSound, () =>
+            {
+                st.MouseClickSound = !st.MouseClickSound;
+                st.Save();
+                if (st.MouseClickSound) _ownerPet.PreviewMouseClick();
+                _ownerPet.RefreshPaletteIfVisible();
+                Hide();
+            });
             AddToggleItem("待机自动趴睡", st.IdleSleep, () =>
             {
                 st.IdleSleep = !st.IdleSleep;

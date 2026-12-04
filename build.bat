@@ -20,7 +20,7 @@ if not exist "%DIR%data" mkdir "%DIR%data"
     /r:"%FX%\System.Web.Extensions.dll" ^
     /r:"%FX%\System.IO.Compression.dll" ^
     /r:"%FX%\System.IO.Compression.FileSystem.dll" ^
-    "%DIR%software\src\Program.cs" "%DIR%software\src\LiveTailMesh.cs" "%DIR%software\src\LiveHeadEarMesh.cs" "%DIR%software\src\SystemIntegration.cs" "%DIR%software\src\UpdateManager.cs" "%DIR%software\src\InputHooks.cs" "%DIR%software\src\SelftestRunner.cs" "%DIR%software\src\Packs.cs" "%DIR%software\src\PaletteWindow.cs" "%DIR%software\src\MenusAndDialogs.cs" "%DIR%software\src\ControlCenterTheme.cs" "%DIR%software\src\Gacha.cs" "%DIR%software\src\GachaRevealView.cs" "%DIR%software\src\AccessoryVariants.cs" "%DIR%software\src\CatCreator.cs" "%DIR%software\src\CatCreatorWindow.cs" "%DIR%software\src\WardrobeView.cs" "%DIR%software\src\KeyStats.cs"
+    "%DIR%software\src\Program.cs" "%DIR%software\src\KeyboardAudioEngine.cs" "%DIR%software\src\LiveTailMesh.cs" "%DIR%software\src\LiveHeadEarMesh.cs" "%DIR%software\src\SystemIntegration.cs" "%DIR%software\src\UpdateManager.cs" "%DIR%software\src\InputHooks.cs" "%DIR%software\src\SelftestRunner.cs" "%DIR%software\src\Packs.cs" "%DIR%software\src\PaletteWindow.cs" "%DIR%software\src\MenusAndDialogs.cs" "%DIR%software\src\ControlCenterTheme.cs" "%DIR%software\src\Gacha.cs" "%DIR%software\src\GachaRevealView.cs" "%DIR%software\src\AccessoryVariants.cs" "%DIR%software\src\CatCreator.cs" "%DIR%software\src\CatCreatorWindow.cs" "%DIR%software\src\WardrobeView.cs" "%DIR%software\src\KeyStats.cs"
 
 if errorlevel 1 exit /b %errorlevel%
 

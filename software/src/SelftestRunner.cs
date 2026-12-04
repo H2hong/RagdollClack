@@ -340,6 +340,12 @@ namespace RagdollClack
                     SaveControlShot(_paletteWin.Content as FrameworkElement, System.IO.Path.Combine(outDir, "keystats_01_palette_tab.png"));
                     _paletteWin.ShowKeyStatsForScreenshot("mouse");
                     SaveControlShot(_paletteWin.Content as FrameworkElement, System.IO.Path.Combine(outDir, "keystats_02_mouse_tab.png"));
+                    if (_audioEngine != null)
+                    {
+                        string audioCheck;
+                        if (!_audioEngine.VerifySampleBanks(out audioCheck))
+                            throw new InvalidOperationException("Audio sample bank check failed: " + audioCheck);
+                    }
                     _paletteWin.ShowSettingsForScreenshot();
                     SaveControlShot(_paletteWin.Content as FrameworkElement, System.IO.Path.Combine(outDir, "settings_01_update_card.png"));
                     _paletteWin.ForceClose();
