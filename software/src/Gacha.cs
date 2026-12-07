@@ -112,6 +112,9 @@ namespace RagdollClack
         public string EquippedAccessoryId = "";
         public int EquippedAppearanceNumber = 1;
         public List<EquippedAccessoryEntry> EquippedAccessories = new List<EquippedAccessoryEntry>();
+        // Per-cat independent outfits: Cat ID -> ordered list of equipped accessories
+        public Dictionary<string, List<EquippedAccessoryEntry>> EquippedByCat =
+            new Dictionary<string, List<EquippedAccessoryEntry>>(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, Dictionary<string, int>> VariantInventory = new Dictionary<string, Dictionary<string, int>>(StringComparer.OrdinalIgnoreCase);
         // Cat ID -> accessory ID -> anchor in the cat pack's unscaled 640 x 640 coordinates.
         public Dictionary<string, Dictionary<string, AccessoryPlacement>> AccessoryPlacements =
@@ -128,15 +131,17 @@ namespace RagdollClack
         private readonly Random _rng;
         private readonly string _savePath;
         private readonly string _poolDir;
+        private string _activeCatId = "agou";
+        private bool _hasExplicitPerCatOutfits = false;
         private int _dropPityThreshold;
 
         public readonly List<GachaItem> Pool = new List<GachaItem>();
         public readonly Dictionary<string, GachaItem> ById = new Dictionary<string, GachaItem>(StringComparer.OrdinalIgnoreCase);
         public int[] StarterThresholds = new[] { 100, 200, 300 };
         public double DropChancePerInput { get; private set; }
-        public int PitySrLimit = 10;
-        public int PitySsrLimit = 30;
-        public int[] RarityWeights = new[] { 55, 26, 13, 5, 1 };
+        public int PitySrLimit = 15;
+        public int PitySsrLimit = 50;
+        public int[] RarityWeights = new[] { 620, 235, 110, 30, 5 };
 
         public GachaSaveData SaveData = new GachaSaveData();
         public bool ReadOnlyMode = false;
@@ -204,6 +209,53 @@ namespace RagdollClack
             }
         }
 
+        public string ActiveCatId { get { return _activeCatId; } }
+
+        private string ResolveCatId(string catId)
+        {
+            if (!string.IsNullOrEmpty(catId)) return catId;
+            return !string.IsNullOrEmpty(_activeCatId) ? _activeCatId : "agou";
+        }
+
+        public void SetActiveCatId(string catId)
+        {
+            if (string.IsNullOrEmpty(catId)) return;
+            _activeCatId = catId;
+            // Smooth 1-time migration from legacy global EquippedAccessories onto the initial active cat
+            if (!_hasExplicitPerCatOutfits)
+            {
+                _hasExplicitPerCatOutfits = true;
+                if (SaveData.EquippedByCat == null)
+                    SaveData.EquippedByCat = new Dictionary<string, List<EquippedAccessoryEntry>>(StringComparer.OrdinalIgnoreCase);
+                if (SaveData.EquippedByCat.Count == 0 && SaveData.EquippedAccessories != null && SaveData.EquippedAccessories.Count > 0)
+                {
+                    SaveData.EquippedByCat[_activeCatId] = CloneEquipped(SaveData.EquippedAccessories);
+                }
+            }
+            SyncLegacyEquippedFields();
+        }
+
+        private List<EquippedAccessoryEntry> GetRawCatEquippedList(string catId, bool createIfMissing)
+        {
+            if (SaveData.EquippedByCat == null)
+                SaveData.EquippedByCat = new Dictionary<string, List<EquippedAccessoryEntry>>(StringComparer.OrdinalIgnoreCase);
+            string key = ResolveCatId(catId);
+            if (!_hasExplicitPerCatOutfits && SaveData.EquippedByCat.Count == 0 &&
+                SaveData.EquippedAccessories != null && SaveData.EquippedAccessories.Count > 0)
+            {
+                _hasExplicitPerCatOutfits = true;
+                SaveData.EquippedByCat[ResolveCatId(null)] = CloneEquipped(SaveData.EquippedAccessories);
+            }
+            List<EquippedAccessoryEntry> list;
+            if (!SaveData.EquippedByCat.TryGetValue(key, out list) || list == null)
+            {
+                if (!createIfMissing) return null;
+                list = new List<EquippedAccessoryEntry>();
+                SaveData.EquippedByCat[key] = list;
+            }
+            return list;
+        }
+
         public GachaItem EquippedItem
         {
             get
@@ -215,10 +267,10 @@ namespace RagdollClack
             }
         }
 
-        public List<EquippedAccessoryEntry> GetEquippedEntries()
+        public List<EquippedAccessoryEntry> GetEquippedEntries(string catId = null)
         {
             var result = new List<EquippedAccessoryEntry>();
-            var list = SaveData.EquippedAccessories;
+            var list = GetRawCatEquippedList(catId, createIfMissing: false);
             if (list == null) return result;
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < list.Count; i++)
@@ -236,29 +288,30 @@ namespace RagdollClack
             return result;
         }
 
-        public int GetEquippedAppearance(string itemId)
+        public int GetEquippedAppearance(string itemId, string catId = null)
         {
             if (string.IsNullOrEmpty(itemId)) return 0;
-            var worn = GetEquippedEntries();
+            var worn = GetEquippedEntries(catId);
             for (int i = 0; i < worn.Count; i++)
                 if (string.Equals(worn[i].Id, itemId, StringComparison.OrdinalIgnoreCase))
                     return worn[i].AppearanceNumber;
             return 0;
         }
 
-        public bool IsEquipped(string itemId)
+        public bool IsEquipped(string itemId, string catId = null)
         {
-            return GetEquippedAppearance(itemId) > 0;
+            return GetEquippedAppearance(itemId, catId) > 0;
         }
 
-        public bool IsEquipped(string itemId, int appearanceNumber)
+        public bool IsEquipped(string itemId, int appearanceNumber, string catId = null)
         {
-            return GetEquippedAppearance(itemId) == Math.Max(1, appearanceNumber);
+            return GetEquippedAppearance(itemId, catId) == Math.Max(1, appearanceNumber);
         }
 
         private void SyncLegacyEquippedFields()
         {
-            var list = SaveData.EquippedAccessories;
+            var list = GetRawCatEquippedList(_activeCatId, createIfMissing: false);
+            SaveData.EquippedAccessories = CloneEquipped(list);
             if (list != null && list.Count > 0)
             {
                 var last = list[list.Count - 1];
@@ -339,8 +392,8 @@ namespace RagdollClack
                 if (dropLimit > 0) _dropPityThreshold = dropLimit;
                 double dropChance = GetDouble(d, "dropChancePerInput", DefaultDropChancePerInput);
                 if (dropChance >= 0.0 && dropChance <= 1.0) DropChancePerInput = dropChance;
-                PitySrLimit = Math.Max(2, GetInt(d, "pitySr", 10));
-                PitySsrLimit = Math.Max(5, GetInt(d, "pitySsr", 30));
+                PitySrLimit = Math.Max(2, GetInt(d, "pitySr", 15));
+                PitySsrLimit = Math.Max(5, GetInt(d, "pitySsr", 50));
                 int[] rw = GetIntArr(d, "rarityWeights");
                 if (rw != null && rw.Length == 5) RarityWeights = rw;
 
@@ -446,43 +499,72 @@ namespace RagdollClack
             catch { }
         }
 
-        private void LoadEquippedAccessories(Dictionary<string, object> data)
+        private static List<EquippedAccessoryEntry> ParseEquippedEntryArray(object eqObj)
         {
-            SaveData.EquippedAccessories.Clear();
-            object eqObj;
-            if (data.TryGetValue("EquippedAccessories", out eqObj))
+            var list = new List<EquippedAccessoryEntry>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var rawList = eqObj as object[];
+            if (rawList != null)
             {
-                var rawList = eqObj as object[];
-                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                if (rawList != null)
+                for (int i = 0; i < rawList.Length; i++)
                 {
-                    for (int i = 0; i < rawList.Length; i++)
+                    var map = rawList[i] as Dictionary<string, object>;
+                    if (map == null) continue;
+                    string id = GetStr(map, "Id", "");
+                    int appNum = Math.Max(1, GetInt(map, "AppearanceNumber", 1));
+                    if (!string.IsNullOrEmpty(id) && seen.Add(id))
+                        list.Add(new EquippedAccessoryEntry { Id = id, AppearanceNumber = appNum });
+                }
+            }
+            else
+            {
+                var arrList = eqObj as System.Collections.ArrayList;
+                if (arrList != null)
+                {
+                    for (int i = 0; i < arrList.Count; i++)
                     {
-                        var map = rawList[i] as Dictionary<string, object>;
+                        var map = arrList[i] as Dictionary<string, object>;
                         if (map == null) continue;
                         string id = GetStr(map, "Id", "");
                         int appNum = Math.Max(1, GetInt(map, "AppearanceNumber", 1));
                         if (!string.IsNullOrEmpty(id) && seen.Add(id))
-                            SaveData.EquippedAccessories.Add(new EquippedAccessoryEntry { Id = id, AppearanceNumber = appNum });
+                            list.Add(new EquippedAccessoryEntry { Id = id, AppearanceNumber = appNum });
                     }
                 }
-                else
+            }
+            return list;
+        }
+
+        private void LoadEquippedAccessories(Dictionary<string, object> data)
+        {
+            SaveData.EquippedAccessories.Clear();
+            if (SaveData.EquippedByCat == null)
+                SaveData.EquippedByCat = new Dictionary<string, List<EquippedAccessoryEntry>>(StringComparer.OrdinalIgnoreCase);
+            else
+                SaveData.EquippedByCat.Clear();
+            _hasExplicitPerCatOutfits = false;
+
+            object byCatObj;
+            if (data.TryGetValue("EquippedByCat", out byCatObj))
+            {
+                var catMap = byCatObj as Dictionary<string, object>;
+                if (catMap != null)
                 {
-                    var arrList = eqObj as System.Collections.ArrayList;
-                    if (arrList != null)
+                    _hasExplicitPerCatOutfits = true;
+                    foreach (var kv in catMap)
                     {
-                        for (int i = 0; i < arrList.Count; i++)
-                        {
-                            var map = arrList[i] as Dictionary<string, object>;
-                            if (map == null) continue;
-                            string id = GetStr(map, "Id", "");
-                            int appNum = Math.Max(1, GetInt(map, "AppearanceNumber", 1));
-                            if (!string.IsNullOrEmpty(id) && seen.Add(id))
-                                SaveData.EquippedAccessories.Add(new EquippedAccessoryEntry { Id = id, AppearanceNumber = appNum });
-                        }
+                        if (string.IsNullOrEmpty(kv.Key)) continue;
+                        SaveData.EquippedByCat[kv.Key] = ParseEquippedEntryArray(kv.Value);
                     }
+                    SyncLegacyEquippedFields();
+                    return;
                 }
-                SyncLegacyEquippedFields();
+            }
+
+            object eqObj;
+            if (data.TryGetValue("EquippedAccessories", out eqObj))
+            {
+                SaveData.EquippedAccessories = ParseEquippedEntryArray(eqObj);
                 return;
             }
             if (!string.IsNullOrEmpty(SaveData.EquippedAccessoryId))
@@ -648,9 +730,10 @@ namespace RagdollClack
         public bool EquipAccessory(string itemId, int appearanceNumber, string catId = null, AccessoryPlacement placement = null)
         {
             itemId = itemId ?? "";
+            string targetCat = ResolveCatId(catId);
             if (itemId.Length == 0)
             {
-                return UnequipAllAccessories();
+                return UnequipAllAccessories(targetCat);
             }
 
             GachaItem item;
@@ -661,103 +744,101 @@ namespace RagdollClack
 
             if (placement != null && string.IsNullOrEmpty(catId)) return false;
 
-            var oldList = CloneEquipped(SaveData.EquippedAccessories);
-            string oldEquipped = SaveData.EquippedAccessoryId;
-            int oldAppearance = SaveData.EquippedAppearanceNumber;
+            _hasExplicitPerCatOutfits = true;
+            var catList = GetRawCatEquippedList(targetCat, createIfMissing: true);
+            var oldList = CloneEquipped(catList);
             AccessoryPlacement oldPlacement = null;
             Dictionary<string, AccessoryPlacement> items = null;
             if (placement != null)
             {
-                oldPlacement = GetAccessoryPlacement(catId, itemId);
-                if (!SaveData.AccessoryPlacements.TryGetValue(catId, out items))
+                oldPlacement = GetAccessoryPlacement(targetCat, itemId);
+                if (!SaveData.AccessoryPlacements.TryGetValue(targetCat, out items))
                 {
                     items = new Dictionary<string, AccessoryPlacement>(StringComparer.OrdinalIgnoreCase);
-                    SaveData.AccessoryPlacements.Add(catId, items);
+                    SaveData.AccessoryPlacements.Add(targetCat, items);
                 }
                 items[itemId] = placement;
             }
 
-            if (SaveData.EquippedAccessories == null) SaveData.EquippedAccessories = new List<EquippedAccessoryEntry>();
             bool updatedExisting = false;
-            for (int i = 0; i < SaveData.EquippedAccessories.Count; i++)
+            for (int i = 0; i < catList.Count; i++)
             {
-                if (string.Equals(SaveData.EquippedAccessories[i].Id, itemId, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(catList[i].Id, itemId, StringComparison.OrdinalIgnoreCase))
                 {
-                    SaveData.EquippedAccessories[i].Id = itemId;
-                    SaveData.EquippedAccessories[i].AppearanceNumber = appearanceNumber;
+                    catList[i].Id = itemId;
+                    catList[i].AppearanceNumber = appearanceNumber;
                     updatedExisting = true;
                     break;
                 }
             }
             if (!updatedExisting)
             {
-                SaveData.EquippedAccessories.Add(new EquippedAccessoryEntry { Id = itemId, AppearanceNumber = appearanceNumber });
+                catList.Add(new EquippedAccessoryEntry { Id = itemId, AppearanceNumber = appearanceNumber });
             }
             SyncLegacyEquippedFields();
             if (SaveNow()) return true;
 
-            SaveData.EquippedAccessories = oldList;
-            SaveData.EquippedAccessoryId = oldEquipped;
-            SaveData.EquippedAppearanceNumber = oldAppearance;
+            SaveData.EquippedByCat[targetCat] = oldList;
+            SyncLegacyEquippedFields();
             if (items != null)
             {
                 if (oldPlacement != null) items[itemId] = oldPlacement;
                 else items.Remove(itemId);
-                if (items.Count == 0) SaveData.AccessoryPlacements.Remove(catId);
+                if (items.Count == 0) SaveData.AccessoryPlacements.Remove(targetCat);
             }
             return false;
         }
 
-        public bool UnequipAccessory(string itemId)
+        public bool UnequipAccessory(string itemId, string catId = null)
         {
-            if (string.IsNullOrEmpty(itemId)) return UnequipAllAccessories();
-            if (SaveData.EquippedAccessories == null) return true;
-            var oldList = CloneEquipped(SaveData.EquippedAccessories);
-            string oldEquipped = SaveData.EquippedAccessoryId;
-            int oldAppearance = SaveData.EquippedAppearanceNumber;
+            string targetCat = ResolveCatId(catId);
+            if (string.IsNullOrEmpty(itemId)) return UnequipAllAccessories(targetCat);
+            var catList = GetRawCatEquippedList(targetCat, createIfMissing: false);
+            if (catList == null || catList.Count == 0) return true;
+            var oldList = CloneEquipped(catList);
 
             bool removed = false;
-            for (int i = SaveData.EquippedAccessories.Count - 1; i >= 0; i--)
+            for (int i = catList.Count - 1; i >= 0; i--)
             {
-                if (string.Equals(SaveData.EquippedAccessories[i].Id, itemId, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(catList[i].Id, itemId, StringComparison.OrdinalIgnoreCase))
                 {
-                    SaveData.EquippedAccessories.RemoveAt(i);
+                    catList.RemoveAt(i);
                     removed = true;
                 }
             }
             if (!removed) return true;
+            _hasExplicitPerCatOutfits = true;
             SyncLegacyEquippedFields();
             if (SaveNow()) return true;
 
-            SaveData.EquippedAccessories = oldList;
-            SaveData.EquippedAccessoryId = oldEquipped;
-            SaveData.EquippedAppearanceNumber = oldAppearance;
+            SaveData.EquippedByCat[targetCat] = oldList;
+            SyncLegacyEquippedFields();
             return false;
         }
 
-        public bool UnequipAllAccessories()
+        public bool UnequipAllAccessories(string catId = null)
         {
-            var oldList = CloneEquipped(SaveData.EquippedAccessories);
-            string oldEquipped = SaveData.EquippedAccessoryId;
-            int oldAppearance = SaveData.EquippedAppearanceNumber;
+            string targetCat = ResolveCatId(catId);
+            _hasExplicitPerCatOutfits = true;
+            var catList = GetRawCatEquippedList(targetCat, createIfMissing: true);
+            var oldList = CloneEquipped(catList);
 
-            if (SaveData.EquippedAccessories == null) SaveData.EquippedAccessories = new List<EquippedAccessoryEntry>();
-            else SaveData.EquippedAccessories.Clear();
+            catList.Clear();
             SyncLegacyEquippedFields();
             if (SaveNow()) return true;
 
-            SaveData.EquippedAccessories = oldList;
-            SaveData.EquippedAccessoryId = oldEquipped;
-            SaveData.EquippedAppearanceNumber = oldAppearance;
+            SaveData.EquippedByCat[targetCat] = oldList;
+            SyncLegacyEquippedFields();
             return false;
         }
 
         // delta > 0 moves the accessory toward the front/top (higher draw index);
         // delta < 0 moves it toward the back/bottom (lower draw index).
-        public bool MoveEquippedLayer(string itemId, int delta)
+        public bool MoveEquippedLayer(string itemId, int delta, string catId = null)
         {
             if (string.IsNullOrEmpty(itemId) || delta == 0) return false;
-            var valid = GetEquippedEntries();
+            string targetCat = ResolveCatId(catId);
+            var valid = GetEquippedEntries(targetCat);
             int idx = -1;
             for (int i = 0; i < valid.Count; i++)
             {
@@ -771,20 +852,17 @@ namespace RagdollClack
             int target = Math.Max(0, Math.Min(valid.Count - 1, idx + delta));
             if (target == idx) return false;
 
-            var oldList = CloneEquipped(SaveData.EquippedAccessories);
-            string oldEquipped = SaveData.EquippedAccessoryId;
-            int oldAppearance = SaveData.EquippedAppearanceNumber;
-
+            var oldList = CloneEquipped(GetRawCatEquippedList(targetCat, createIfMissing: true));
             var moved = valid[idx];
             valid.RemoveAt(idx);
             valid.Insert(target, moved);
-            SaveData.EquippedAccessories = valid;
+            _hasExplicitPerCatOutfits = true;
+            SaveData.EquippedByCat[targetCat] = valid;
             SyncLegacyEquippedFields();
             if (SaveNow()) return true;
 
-            SaveData.EquippedAccessories = oldList;
-            SaveData.EquippedAccessoryId = oldEquipped;
-            SaveData.EquippedAppearanceNumber = oldAppearance;
+            SaveData.EquippedByCat[targetCat] = oldList;
+            SyncLegacyEquippedFields();
             return false;
         }
 

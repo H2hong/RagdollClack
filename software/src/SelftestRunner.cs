@@ -10,6 +10,113 @@ namespace RagdollClack
 {
     public partial class PetWindow
     {
+        private void RunCatPreview(string catId, string outDir)
+        {
+            var testTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(160) };
+            int step = 0;
+            Directory.CreateDirectory(outDir);
+            _forceTestEyeLook = true;
+
+            testTimer.Tick += (s, e) =>
+            {
+                step++;
+                if (step == 1)
+                {
+                    var cat = _packLib.FindCat(catId);
+                    if (cat == null)
+                    {
+                        testTimer.Stop();
+                        Cleanup();
+                        Application.Current.Shutdown(2);
+                        return;
+                    }
+                    ApplyKeyboardPack(_packLib.FindKeyboard("cream_retro"), saveSetting: false);
+                    ApplyMousePack(_packLib.FindMouse("cream_wireless"), saveSetting: false);
+                    ApplyCatPack(cat, saveSetting: false);
+                    if (_gacha != null) _gacha.UnequipAllAccessories();
+                    UpdateGachaHud();
+                    if (_liveTailView != null) _liveTailView.SnapToSideAndPose(1.0, LiveTailMeshView.PoseClassicS);
+                    _eyeTargetX = 2.0; _eyeTargetY = -0.6;
+                    for (int i = 0; i < 12; i++) { _lastTime -= 0.025; OnTick(null, EventArgs.Empty); }
+                    SaveVisualShot(System.IO.Path.Combine(outDir, "kafei_live_01_idle.png"));
+
+                    HandleGlobalKeyDown(0x41); // A
+                    HandleGlobalKeyDown(0x0D); // Enter
+                    _forceTestEyeLook = false;
+                    for (int i = 0; i < 10; i++) { _lastTime -= 0.025; OnTick(null, EventArgs.Empty); }
+                    SaveVisualShot(System.IO.Path.Combine(outDir, "kafei_live_02_typing.png"));
+
+                    HandleGlobalKeyUp(0x41);
+                    HandleGlobalKeyUp(0x0D);
+                    _leftPaw.ActiveTimer = 0;
+                    _rightPaw.ActiveTimer = 0;
+                    _forceTestEyeLook = true;
+                    _eyeTargetX = -4.0; _eyeTargetY = 2.0;
+                    HandleGlobalMouseEvent(WM_MOUSEMOVE, 40, 120);
+                    HandleGlobalMouseEvent(WM_LBUTTONDOWN, 40, 120);
+                    for (int i = 0; i < 20; i++) { _lastTime -= 0.03; OnTick(null, EventArgs.Empty); }
+                    SaveVisualShot(System.IO.Path.Combine(outDir, "kafei_live_05_mouse_lean.png"));
+
+                    // Simulate scruff-lift dragging leftward so keyboard/mouse hide, full lower body & hind paws dangle & swing!
+                    _mouseActive = false;
+                    _isDragging = true;
+                    _dragMoved = true;
+                    _dragLiftBlend = 1.0;
+                    _dragSwingAngle = -11.0;
+                    _dragVelX = -880.0;
+                    for (int i = 0; i < 12; i++)
+                    {
+                        _dragLastLeft = Left + 22.0; // simulate continuous leftward drag velocity
+                        _lastTime -= 0.025;
+                        OnTick(null, EventArgs.Empty);
+                    }
+                    SaveVisualShot(System.IO.Path.Combine(outDir, "kafei_live_06_scruff_drag.png"));
+                    _isDragging = false;
+                    _dragMoved = false;
+                    _dragLiftBlend = 0.0;
+                    _dragSwingAngle = 0.0;
+                    _dragSwingVel = 0.0;
+                    _dragBounceY = 0.0;
+                    _dragBounceVel = 0.0;
+                    _dragHipTrailX = 0.0;
+                    _dragLiftY = 0.0;
+                    _scruffPendulumRotate.Angle = 0.0;
+                    if (_scruffHangImg != null) { _scruffHangImg.Opacity = 0.0; _scruffHangImg.Visibility = Visibility.Collapsed; }
+                    if (_scruffBehindAccLayer != null) { _scruffBehindAccLayer.Opacity = 0.0; _scruffBehindAccLayer.Visibility = Visibility.Collapsed; }
+                    if (_scruffFrontAccLayer != null) { _scruffFrontAccLayer.Opacity = 0.0; _scruffFrontAccLayer.Visibility = Visibility.Collapsed; }
+                    if (_scruffTailView != null) { _scruffTailView.Opacity = 0.0; _scruffTailView.Visibility = Visibility.Collapsed; }
+                    _bodyClipHost.Opacity = 1.0;
+                    _armsClipHost.Opacity = 1.0;
+                    _headClipHost.Opacity = 1.0;
+                    if (_bodyAccClipHost != null) _bodyAccClipHost.Opacity = 1.0;
+                    if (_pawAccHost != null) _pawAccHost.Opacity = 1.0;
+                    _keyboardLayer.Opacity = 1.0;
+                    _mouseLayer.Opacity = 1.0;
+                    _bodyClipHost.Clip = RestingDeskBodyClip;
+
+                    ClearDesktopInputFeedback();
+                    TriggerPet(playSound: false);
+                    for (int i = 0; i < 12; i++) { _lastTime -= 0.025; OnTick(null, EventArgs.Empty); }
+                    SaveVisualShot(System.IO.Path.Combine(outDir, "kafei_live_03_petting.png"));
+
+                    ClearDesktopInputFeedback();
+                    _mouseActive = false; _petTimer = 0; _leftPaw.ActiveTimer = 0; _rightPaw.ActiveTimer = 0;
+                    _manualSleep = true; _sleepBlend = 1.0;
+                    ClearSleepZzz();
+                    SpawnSleepZzz();
+                    for (int i = 0; i < 16; i++) { _lastTime -= 0.045; OnTick(null, EventArgs.Empty); }
+                    SpawnSleepZzz();
+                    for (int i = 0; i < 8; i++) { _lastTime -= 0.045; OnTick(null, EventArgs.Empty); }
+                    SaveVisualShot(System.IO.Path.Combine(outDir, "kafei_live_04_sleeping.png"));
+
+                    testTimer.Stop();
+                    Cleanup();
+                    Application.Current.Shutdown(0);
+                }
+            };
+            testTimer.Start();
+        }
+
         private void RunSelfTest()
         {
             var testTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
@@ -510,6 +617,36 @@ namespace RagdollClack
                     finally
                     {
                         try { if (Directory.Exists(tmpPacksRoot)) Directory.Delete(tmpPacksRoot, true); } catch { }
+                    }
+
+                    // Verify unified Raw Input listener (HWND_MESSAGE + Mouse & Keyboard RIDEV_INPUTSINK) & VK normalization
+                    if (RawInputListener.NormalizeRawVKey(0xFF, 0, 0) != 0 ||
+                        RawInputListener.NormalizeRawVKey(0x41, 0x1E, 0) != 0x41 ||
+                        RawInputListener.NormalizeRawVKey(0x10, 0x2A, 0) != 0xA0 ||
+                        RawInputListener.NormalizeRawVKey(0x10, 0x36, 0) != 0xA1 ||
+                        RawInputListener.NormalizeRawVKey(0x11, 0x1D, 0) != 0xA2 ||
+                        RawInputListener.NormalizeRawVKey(0x11, 0x1D, 0x02) != 0xA3 ||
+                        RawInputListener.NormalizeRawVKey(0x12, 0x38, 0) != 0xA4 ||
+                        RawInputListener.NormalizeRawVKey(0x12, 0x38, 0x02) != 0xA5)
+                    {
+                        throw new Exception("RawInputListener.NormalizeRawVKey self-test failed");
+                    }
+                    using (var rawProbe = new RawInputListener(this, _keyStats, () => true, null, null, null))
+                    {
+                        if (!rawProbe.MouseActive || !rawProbe.KeyboardActive)
+                        {
+                            throw new Exception(string.Format(
+                                "RawInputListener registration failed: mouse={0}, keyboard={1}",
+                                rawProbe.MouseActive, rawProbe.KeyboardActive));
+                        }
+                    }
+                    long beforePresses = _keyStats.SaveData.TotalPresses;
+                    OnRawKeyEvent(0x42, false); // First press B
+                    OnRawKeyEvent(0x42, false); // OS auto-repeat while held -> must NOT double-count
+                    OnRawKeyEvent(0x42, true);  // Release B
+                    if (_keyStats.SaveData.TotalPresses != beforePresses + 1)
+                    {
+                        throw new Exception("RawInput keyboard repeat deduplication failed");
                     }
 
                     testTimer.Stop();

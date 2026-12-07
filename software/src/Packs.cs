@@ -104,6 +104,24 @@ namespace RagdollClack
         }
     }
 
+    internal sealed class ScruffHangConfig
+    {
+        public double LeftEyeX = 294.0;
+        public double LeftEyeY = 112.0;
+        public double RightEyeX = 346.0;
+        public double RightEyeY = 112.0;
+        public double NeckX = 320.0;
+        public double NeckY = 182.0;
+        public double LeftPawX = 288.0;
+        public double LeftPawY = 270.0;
+        public double RightPawX = 352.0;
+        public double RightPawY = 270.0;
+        public double TailRootX = 320.0;
+        public double TailRootY = 402.0;
+        public double TailLength = 195.0;
+        public double TailWidth = 84.0;
+    }
+
     internal sealed class CatPack
     {
         public string Id;
@@ -116,6 +134,22 @@ namespace RagdollClack
         public CatArmsConfig Arms = new CatArmsConfig();
         public double ShockFxX = 128.0;
         public double ShockFxY = 118.0;
+
+        // Optional live 3D tail & GPU ear-rig calibration (used by custom/workshop cats!)
+        public bool HasTailConfig;
+        public double TailRootX = 320.0;
+        public double TailRootY = 526.0;
+        public double TailLength = 445.0;
+        public double TailWidth = 146.0;
+
+        public bool HasEarConfig;
+        public double EarLeftX = 212.0;
+        public double EarLeftY = 132.0;
+        public double EarRightX = 428.0;
+        public double EarRightY = 132.0;
+        public double EarEyeFloorY = 152.0;
+        public double EarCrownHalfGap = 24.0;
+        public double EarMotionScale = 1.0;
 
         // Lightweight 160px thumbnails for Control Center cards (sharp even at 200% HiDPI, ~16x less RAM)
         public BitmapImage ThumbBackBody;
@@ -133,6 +167,11 @@ namespace RagdollClack
         public bool HasCustomHappy;
         public BitmapImage PawLeft;
         public BitmapImage PawRight;
+        public BitmapImage ScruffHang;
+        public BitmapImage ScruffHangNoTail;
+        public ScruffHangConfig ScruffConfig = new ScruffHangConfig();
+        public bool HasScruffHang { get { return ScruffHang != null || ScruffHangNoTail != null; } }
+        public bool HasScruffLiveTail { get { return ScruffHangNoTail != null && TailStraight != null; } }
 
         // Optional direct clip animations (lazy-loaded on demand when switching/petting)
         public AnimClip LeaveAnim;
@@ -195,6 +234,8 @@ namespace RagdollClack
             HeadHappy = null;
             PawLeft = null;
             PawRight = null;
+            ScruffHang = null;
+            ScruffHangNoTail = null;
             SpineRig = null;
             LeaveAnim = null;
             EnterAnim = null;
@@ -429,6 +470,8 @@ namespace RagdollClack
             p.HasCustomHappy = (rawHappy != null);
             p.PawLeft = pawL;
             p.PawRight = pawR;
+            p.ScruffHang = TryLoadBmp(Path.Combine(dir, "scruff_hang.png"));
+            p.ScruffHangNoTail = TryLoadBmp(Path.Combine(dir, "scruff_hang_notail.png"));
         }
 
         internal static void LoadCatHandoverAssets(CatPack p)
@@ -564,6 +607,48 @@ namespace RagdollClack
                 {
                     p.ShockFxX = GetDbl(shockObj, "x", p.ShockFxX);
                     p.ShockFxY = GetDbl(shockObj, "y", p.ShockFxY);
+                }
+
+                var tailObj = GetDict(d, "tail");
+                if (tailObj != null)
+                {
+                    p.HasTailConfig = true;
+                    p.TailRootX = GetDbl(tailObj, "rootX", p.TailRootX);
+                    p.TailRootY = GetDbl(tailObj, "rootY", p.TailRootY);
+                    p.TailLength = Math.Max(140.0, Math.Min(540.0, GetDbl(tailObj, "length", p.TailLength)));
+                    p.TailWidth = Math.Max(70.0, Math.Min(210.0, GetDbl(tailObj, "width", p.TailWidth)));
+                }
+
+                var earsObj = GetDict(d, "ears");
+                if (earsObj != null)
+                {
+                    p.HasEarConfig = true;
+                    p.EarLeftX = GetDbl(earsObj, "leftX", p.EarLeftX);
+                    p.EarLeftY = GetDbl(earsObj, "leftY", p.EarLeftY);
+                    p.EarRightX = GetDbl(earsObj, "rightX", p.EarRightX);
+                    p.EarRightY = GetDbl(earsObj, "rightY", p.EarRightY);
+                    p.EarEyeFloorY = GetDbl(earsObj, "eyeFloorY", p.EarEyeFloorY);
+                    p.EarCrownHalfGap = GetDbl(earsObj, "crownHalfGap", p.EarCrownHalfGap);
+                    p.EarMotionScale = Math.Max(0.2, Math.Min(1.3, GetDbl(earsObj, "motionScale", p.EarMotionScale)));
+                }
+
+                var scruffObj = GetDict(d, "scruffHang");
+                if (scruffObj != null)
+                {
+                    p.ScruffConfig.LeftEyeX = GetDbl(scruffObj, "leftEyeX", p.ScruffConfig.LeftEyeX);
+                    p.ScruffConfig.LeftEyeY = GetDbl(scruffObj, "leftEyeY", p.ScruffConfig.LeftEyeY);
+                    p.ScruffConfig.RightEyeX = GetDbl(scruffObj, "rightEyeX", p.ScruffConfig.RightEyeX);
+                    p.ScruffConfig.RightEyeY = GetDbl(scruffObj, "rightEyeY", p.ScruffConfig.RightEyeY);
+                    p.ScruffConfig.NeckX = GetDbl(scruffObj, "neckX", p.ScruffConfig.NeckX);
+                    p.ScruffConfig.NeckY = GetDbl(scruffObj, "neckY", p.ScruffConfig.NeckY);
+                    p.ScruffConfig.LeftPawX = GetDbl(scruffObj, "leftPawX", p.ScruffConfig.LeftPawX);
+                    p.ScruffConfig.LeftPawY = GetDbl(scruffObj, "leftPawY", p.ScruffConfig.LeftPawY);
+                    p.ScruffConfig.RightPawX = GetDbl(scruffObj, "rightPawX", p.ScruffConfig.RightPawX);
+                    p.ScruffConfig.RightPawY = GetDbl(scruffObj, "rightPawY", p.ScruffConfig.RightPawY);
+                    p.ScruffConfig.TailRootX = GetDbl(scruffObj, "tailRootX", p.ScruffConfig.TailRootX);
+                    p.ScruffConfig.TailRootY = GetDbl(scruffObj, "tailRootY", p.ScruffConfig.TailRootY);
+                    p.ScruffConfig.TailLength = Math.Max(120.0, Math.Min(360.0, GetDbl(scruffObj, "tailLength", p.ScruffConfig.TailLength)));
+                    p.ScruffConfig.TailWidth = Math.Max(45.0, Math.Min(150.0, GetDbl(scruffObj, "tailWidth", p.ScruffConfig.TailWidth)));
                 }
 
                 // Record animation & spine manifests without decoding heavy PNG/GIF/bone frames until needed!

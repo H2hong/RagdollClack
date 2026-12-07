@@ -588,7 +588,7 @@ namespace RagdollClack
             if (_item != null && _appearanceItem != _item)
             {
                 _appearanceItem = _item;
-                int wornApp = _gacha.GetEquippedAppearance(_item.Id);
+                int wornApp = _gacha.GetEquippedAppearance(_item.Id, Cat.Id);
                 _appearanceNumber = wornApp > 0 ? wornApp : 1;
                 _syncing = true;
                 _appearancePicker.Items.Clear();
@@ -1030,7 +1030,7 @@ namespace RagdollClack
             _aboveEquippedLayer.Children.Clear();
             _wornHits.Clear();
 
-            var worn = _gacha.GetEquippedEntries();
+            var worn = _gacha.GetEquippedEntries(Cat.Id);
             int selectedIdx = -1;
             if (_item != null)
             {
@@ -1080,7 +1080,7 @@ namespace RagdollClack
 
         private void MoveLayer(string itemId, int delta)
         {
-            if (!_gacha.MoveEquippedLayer(itemId, delta)) return;
+            if (!_gacha.MoveEquippedLayer(itemId, delta, Cat.Id)) return;
             _refreshPet();
             RefreshOtherEquippedVisuals();
             UpdateControls();
@@ -1088,7 +1088,7 @@ namespace RagdollClack
 
         private void UnequipFromLayer(string itemId)
         {
-            if (!_gacha.UnequipAccessory(itemId)) { _notify("卸下失败，请检查存档文件是否可写。", false); return; }
+            if (!_gacha.UnequipAccessory(itemId, Cat.Id)) { _notify("卸下失败，请检查存档文件是否可写。", false); return; }
             _refreshPet();
             RefreshOtherEquippedVisuals();
             UpdateControls();
@@ -1213,27 +1213,27 @@ namespace RagdollClack
 
         private void RemoveAccessory()
         {
-            if (_item == null || !_gacha.IsEquipped(_item.Id)) return;
+            if (_item == null || !_gacha.IsEquipped(_item.Id, Cat.Id)) return;
             string removedName = _item.Name;
-            if (!_gacha.UnequipAccessory(_item.Id)) { _notify("卸下失败，请检查存档文件是否可写。", false); return; }
+            if (!_gacha.UnequipAccessory(_item.Id, Cat.Id)) { _notify("卸下失败，请检查存档文件是否可写。", false); return; }
             _refreshPet();
             ClearSelection();
-            _notify("已卸下「" + removedName + "」，位置与大小已保留。", true);
+            _notify("已卸下「" + Cat.Name + "」的「" + removedName + "」，位置与大小已保留。", true);
         }
 
         private void RemoveAllAccessories()
         {
-            if (_gacha.GetEquippedEntries().Count == 0) return;
-            if (!_gacha.UnequipAllAccessories()) { _notify("卸下失败，请检查存档文件是否可写。", false); return; }
+            if (_gacha.GetEquippedEntries(Cat.Id).Count == 0) return;
+            if (!_gacha.UnequipAllAccessories(Cat.Id)) { _notify("卸下失败，请检查存档文件是否可写。", false); return; }
             _refreshPet();
             ClearSelection();
-            _notify("已卸下全部已佩戴饰品。", true);
+            _notify("已卸下「" + Cat.Name + "」的全部已佩戴饰品。", true);
         }
 
         private void UpdateInspectorHeader()
         {
             if (_item == null) return;
-            int wornApp = _gacha.GetEquippedAppearance(_item.Id);
+            int wornApp = _gacha.GetEquippedAppearance(_item.Id, Cat.Id);
             _inspectorTitle.Text = _item.Icon + " " + _item.Name;
             _inspectorStatusText.Text = wornApp > 0 ? "已佩戴 #" + wornApp : "预览中 · 未佩戴";
             _inspectorStatusText.Foreground = wornApp > 0 ? Accent : Muted;
@@ -1254,7 +1254,7 @@ namespace RagdollClack
 
         private void UpdateControls()
         {
-            var worn = _gacha.GetEquippedEntries();
+            var worn = _gacha.GetEquippedEntries(Cat.Id);
             bool editing = (_item != null && _visual != null);
 
             // Switch right column cleanly between Browse (Bag/Layers) and Contextual Edit Inspector
@@ -1279,14 +1279,14 @@ namespace RagdollClack
 
             // Update bag worn badges
             foreach (var badge in _equippedBadges)
-                badge.Value.Visibility = _gacha.IsEquipped(badge.Key) ? Visibility.Visible : Visibility.Collapsed;
+                badge.Value.Visibility = _gacha.IsEquipped(badge.Key, Cat.Id) ? Visibility.Visible : Visibility.Collapsed;
 
             // Update Inspector controls when editing
             _save.IsEnabled = _reset.IsEnabled = _anchor.IsEnabled = _rotation.IsEnabled = _scale.IsEnabled = editing;
             _rotationInput.IsEnabled = _scaleInput.IsEnabled = editing;
             if (editing)
             {
-                int selectedWornApp = _gacha.GetEquippedAppearance(_item.Id);
+                int selectedWornApp = _gacha.GetEquippedAppearance(_item.Id, Cat.Id);
                 _remove.IsEnabled = selectedWornApp > 0;
                 UpdateInspectorHeader();
 
@@ -1390,7 +1390,7 @@ namespace RagdollClack
         private FrameworkElement MakeThumbnail(GachaItem item)
         {
             const double size = 36;
-            int wornApp = _gacha.GetEquippedAppearance(item.Id);
+            int wornApp = _gacha.GetEquippedAppearance(item.Id, Cat.Id);
             var art = AccessoryArt.CreateVisual(item, Cat, wornApp > 0 ? wornApp : 1);
             if (art != null)
             {

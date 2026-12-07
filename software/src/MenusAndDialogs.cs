@@ -809,6 +809,11 @@ namespace RagdollClack
                 Hide();
                 _ownerPet.SetHideOnFullscreen(!st.HideOnFullscreen);
             });
+            AddToggleItem("全屏防误报", st.PauseOnFullscreen, () =>
+            {
+                Hide();
+                _ownerPet.SetPauseOnFullscreen(!st.PauseOnFullscreen);
+            });
             AddToggleItem("暂停键鼠同步", st.Paused, () =>
             {
                 st.Paused = !st.Paused;

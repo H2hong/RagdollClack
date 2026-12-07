@@ -98,6 +98,8 @@ namespace RagdollClack
         public static readonly double[] PosePerkyTall  = { 80, -12, -20, -26, -20,  -6,  16,  30,  32 };
         public static readonly double[] PoseHappyHook  = { 78, -14, -20, -24, -20,  -8,  20,  36,  38 };
         public static readonly double[] PoseSleepDrape = { 92,  -8, -16, -24, -28, -24, -18, -10,  -4 };
+        // Straight down the exact center behind the pelvis (180° = straight down), swinging symmetrically left <-> right!
+        public static readonly double[] PoseScruffHang = { 180,  0,   0,   0,   0,   0,   0,   0,   0 };
 
         private static readonly double[][] IdlePoses =
         {
@@ -199,7 +201,8 @@ namespace RagdollClack
             Visibility = Visibility.Collapsed;
         }
 
-        public void ConfigureForCat(BitmapSource tailTex, string catId, double breedScale)
+        public void ConfigureForCat(BitmapSource tailTex, string catId, double breedScale,
+                                    double customRootX = 0, double customRootY = 0, double customLength = 0, double customWidth = 0)
         {
             if (tailTex == null)
             {
@@ -217,8 +220,14 @@ namespace RagdollClack
             _model.Material = mat;
             _hasTexture = true;
 
-            bool isAgou = string.Equals(catId, "agou", StringComparison.OrdinalIgnoreCase);
-            if (isAgou)
+            if (customLength > 10.0 && customWidth > 10.0)
+            {
+                RootX = customRootX > 10.0 ? customRootX : 320.0;
+                RootY = customRootY > 10.0 ? customRootY : 526.0;
+                TailLength = customLength * breedScale;
+                TailWidth = customWidth * breedScale;
+            }
+            else if (string.Equals(catId, "agou", StringComparison.OrdinalIgnoreCase))
             {
                 RootX = 320.0;
                 RootY = 526.0;
@@ -235,6 +244,74 @@ namespace RagdollClack
 
             Visibility = Visibility.Visible;
             SnapToSideAndPose(_targetSide, _activePose);
+        }
+
+        public void ConfigureForScruffHang(BitmapSource tailTex, double rootX, double rootY, double tailLen, double tailWidth)
+        {
+            if (tailTex == null)
+            {
+                _hasTexture = false;
+                _model.Material = null;
+                Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            var brush = new ImageBrush(tailTex) { Stretch = Stretch.Fill };
+            RenderOptions.SetBitmapScalingMode(brush, BitmapScalingMode.HighQuality);
+            brush.Freeze();
+            var mat = new DiffuseMaterial(brush);
+            mat.Freeze();
+            _model.Material = mat;
+            _hasTexture = true;
+
+            RootX = rootX;
+            RootY = rootY;
+            TailLength = tailLen;
+            TailWidth = tailWidth;
+
+            for (int b = 0; b < BoneCount; b++)
+            {
+                _sideChain[b] = 1.0;
+                _rippleEnergy[b] = 0.0;
+                _bones[b].Snap(PoseScruffHang[b]);
+            }
+            RebuildVertices(0.0, 0.0, 0.0, 0.0);
+        }
+
+        /// <summary>
+        /// Real-time lively hanging tail wagging + drag pendulum whip while the cat is lifted by the scruff!
+        /// </summary>
+        public void StepScruffHang(double dt, double nowSec, double dragSwingAngle, double dragSwingVel)
+        {
+            if (!_hasTexture) return;
+
+            _wavePhaseA += dt * 4.8;
+            _wavePhaseB += dt * 2.7;
+
+            // Symmetrical left <-> right pendulum wag around straight down (180°) + drag inertia whip!
+            double baseWag = Math.Sin(_wavePhaseA) * 20.0 + Math.Sin(_wavePhaseB) * 6.5;
+            double dragWhip = Math.Max(-28.0, Math.Min(28.0, dragSwingAngle * 1.15 + dragSwingVel * 0.065));
+            double rootAngle = Math.Max(142.0, Math.Min(218.0, 180.0 + baseWag + dragWhip));
+
+            for (int b = 0; b < BoneCount; b++)
+            {
+                double u = b / (double)(BoneCount - 1);
+                if (b == 0)
+                {
+                    _bones[0].Target = rootAngle;
+                }
+                else
+                {
+                    double travA = Math.Sin(_wavePhaseA - b * 0.62) * (7.5 + u * 15.0);
+                    double travB = Math.Sin(_wavePhaseB - b * 0.45) * 4.0;
+                    double inertia = -dragSwingVel * 0.024 * u;
+                    _bones[b].Target = travA + travB + inertia;
+                }
+                _bones[b].Step(dt);
+            }
+
+            double tipWhip = Math.Sin(_wavePhaseA - 4.8) * 6.5;
+            RebuildVertices(0.0, 0.0, tipWhip, 0.0);
         }
 
         /// <summary>

@@ -21,8 +21,8 @@ using Drawing = System.Drawing;
 [assembly: AssemblyCompany("RagdollClack")]
 [assembly: AssemblyProduct("RagdollClack")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 RagdollClack (MIT License)")]
-[assembly: AssemblyVersion("1.1.1.0")]
-[assembly: AssemblyFileVersion("1.1.1.0")]
+[assembly: AssemblyVersion("1.1.2.0")]
+[assembly: AssemblyFileVersion("1.1.2.0")]
 
 namespace RagdollClack
 {
@@ -32,6 +32,36 @@ namespace RagdollClack
         public static void Main(string[] args)
         {
             bool selfTest = args != null && args.Length > 0 && args[0] == "--selftest";
+            string previewCatId = null;
+            string previewOutDir = null;
+            if (args != null && args.Length >= 3 && string.Equals(args[0], "--preview-cat", StringComparison.OrdinalIgnoreCase))
+            {
+                selfTest = true;
+                previewCatId = args[1];
+                previewOutDir = args[2];
+            }
+            if (!selfTest && args != null)
+            {
+                for (int i = 0; i < args.Length - 1; i++)
+                {
+                    if (string.Equals(args[i], "--wait-pid", StringComparison.OrdinalIgnoreCase))
+                    {
+                        int waitPid;
+                        if (int.TryParse(args[i + 1], out waitPid) && waitPid > 0)
+                        {
+                            try
+                            {
+                                using (var oldProc = Process.GetProcessById(waitPid))
+                                {
+                                    oldProc.WaitForExit(4000);
+                                }
+                            }
+                            catch { }
+                        }
+                        break;
+                    }
+                }
+            }
             SingleInstanceGuard singleInstance = null;
             try
             {
@@ -62,7 +92,7 @@ namespace RagdollClack
                         MessageBox.Show("程序遇到连续异常，即将退出。\n错误日志已保存到：\n" + AppPaths.ErrorLogPath + "\n\n可将该文件发给作者协助排查。", "Ragdoll Clack", MessageBoxButton.OK, MessageBoxImage.Error);
                     }
                 };
-                var window = new PetWindow(selfTest);
+                var window = new PetWindow(selfTest, previewCatId, previewOutDir);
                 if (singleInstance != null)
                 {
                     singleInstance.StartWakeupListener(() =>
@@ -246,7 +276,7 @@ namespace RagdollClack
         private MousePack _activeMouse;
         private readonly GachaEngine _gacha;
         private readonly KeyStatsEngine _keyStats;
-        private RawMouseListener _rawMouse;
+        private RawInputListener _rawInput;
         private bool _hasLastScreenCursor = false;
         private int _lastScreenCursorX = 0;
         private int _lastScreenCursorY = 0;
@@ -295,12 +325,28 @@ namespace RagdollClack
         private readonly Canvas _rootCanvas;
         private readonly ScaleTransform _rootScale;
 
-        // Z0: Back body + tail (gentle independent breathing + coordinated full-body lean with head)
+        // Z0: Back body + tail + optional full-body scruff-hang sprite, wagging tail & mapped accessories
         private readonly Image _backBodyImg;
+        private readonly Canvas _scruffBehindAccLayer;
+        private readonly LiveTailMeshView _scruffTailView;
+        private readonly Image _scruffHangImg;
+        private readonly Canvas _scruffFrontAccLayer;
+        private readonly ScaleTransform _scruffHangScale;
+        private readonly RotateTransform _scruffPendulumRotate;
+        private readonly TranslateTransform _scruffHangTranslate;
         private readonly ScaleTransform _bodyBreedScale;
         private readonly ScaleTransform _bodyBreathScale;
+        private readonly SkewTransform _bodyLeanSkew;
         private readonly RotateTransform _bodyLeanRotate;
         private readonly TranslateTransform _bodyTranslate;
+        private static readonly RectangleGeometry RestingDeskBodyClip = CreateFrozenRectClip(-120, -180, 880, 552 + 180);
+
+        private static RectangleGeometry CreateFrozenRectClip(double x, double y, double w, double h)
+        {
+            var g = new RectangleGeometry(new Rect(x, y, w, h));
+            g.Freeze();
+            return g;
+        }
 
         // Z1: ROCK-SOLID FIXED interactive keyboard (theme hot-swappable via KeyboardPack!)
         private readonly Canvas _keyboardLayer;
@@ -365,7 +411,11 @@ namespace RagdollClack
         private readonly Canvas _accessoryLayer;
         private readonly Canvas _behindBodyAccessoryLayer;
         private readonly Canvas _bodyAccessoryLayer;
+        private readonly Canvas _bodyAccClipHost;
         private readonly Canvas _pawAccessoryLayer;
+        private readonly Canvas _pawAccHost;
+        private Geometry _sleepDeskClip5Row;
+        private Geometry _sleepDeskClip6Row;
 
         // Startled / shocked handover expression overlay + bouncy red exclamation mark (!)
         private readonly Canvas _shockFaceLayer;
@@ -458,6 +508,7 @@ namespace RagdollClack
         private bool HasDesktopSurface { get { return !_settings.BackgroundMode && !_dodgeHidden && !_fullscreenHidden && IsVisible; } }
         private long _lastHookZoomTick = -1000;
         private Microsoft.Win32.PowerModeChangedEventHandler _powerModeHandler;
+        private Microsoft.Win32.SessionSwitchEventHandler _sessionSwitchHandler;
         private Microsoft.Win32.SessionEndingEventHandler _sessionEndingHandler;
         private EventHandler _displaySettingsHandler;
         private bool _isFirstRun;
@@ -511,12 +562,23 @@ namespace RagdollClack
         private Point _lastHeadHoverPos = new Point(-999, -999);
         private double _rubDistance = 0;
 
-        // Dragging state
+        // Dragging & scruff-lift spring physics state
         private bool _isDragging = false;
         private bool _dragMoved = false;
         private Point _dragStartMouse;
         private double _dragStartLeft;
         private double _dragStartTop;
+        private double _dragLiftBlend = 0.0;
+        private double _dragLastLeft = 0.0;
+        private double _dragLastTop = 0.0;
+        private double _dragVelX = 0.0;
+        private double _dragVelY = 0.0;
+        private double _dragSwingAngle = 0.0;
+        private double _dragSwingVel = 0.0;
+        private double _dragBounceY = 0.0;
+        private double _dragBounceVel = 0.0;
+        private double _dragHipTrailX = 0.0;
+        private double _dragLiftY = 0.0;
 
         // Probabilistic feline idle sleep state machine:
         // Awake (periodic random dice roll starting 1.5~3s after idle; might doze off immediately OR stay wide awake indefinitely!)
@@ -595,7 +657,7 @@ namespace RagdollClack
             return b;
         }
 
-        public PetWindow(bool selfTest)
+        public PetWindow(bool selfTest, string previewCatId = null, string previewOutDir = null)
         {
             _selfTest = selfTest;
             _assetsDir = AppPaths.AssetsDir;
@@ -631,14 +693,19 @@ namespace RagdollClack
                 RenderTransform = _rootScale
             };
 
-            // ========== Z0: Back Body & Tail (breathes & leans around hip pivot, NEVER keyboard!) ==========
+            // ========== Z0: Back Body & Tail ==========
+            _scruffPendulumRotate = new RotateTransform(0, 320, 56);
+            _scruffHangScale = new ScaleTransform(1.0, 1.0, 320, 56);
+            _scruffHangTranslate = new TranslateTransform(0, 0);
             _bodyBreedScale = new ScaleTransform(1.0, 1.0, 320, 550);
             _bodyBreathScale = new ScaleTransform(1.0, 1.0, 320, 550);
+            _bodyLeanSkew = new SkewTransform(0, 0, 320, 545);
             _bodyLeanRotate = new RotateTransform(0, 320, 545);
             _bodyTranslate = new TranslateTransform(0, 0);
             var bodyTf = new TransformGroup();
             bodyTf.Children.Add(_bodyBreedScale);
             bodyTf.Children.Add(_bodyBreathScale);
+            bodyTf.Children.Add(_bodyLeanSkew);
             bodyTf.Children.Add(_bodyLeanRotate);
             bodyTf.Children.Add(_bodyTranslate);
             _backBodyImg = new Image
@@ -649,11 +716,12 @@ namespace RagdollClack
                 RenderTransform = bodyTf
             };
             RenderOptions.SetBitmapScalingMode(_backBodyImg, BitmapScalingMode.HighQuality);
+
             _behindBodyAccessoryLayer = new Canvas { Width = 640, Height = 640, RenderTransform = bodyTf, IsHitTestVisible = false };
             _behindBodyAccessoryLayer.SetBinding(OpacityProperty, new System.Windows.Data.Binding("Opacity") { Source = _backBodyImg });
             _liveTailView = new LiveTailMeshView();
             _liveTailView.SetBinding(OpacityProperty, new System.Windows.Data.Binding("Opacity") { Source = _backBodyImg });
-            _bodyClipHost = new Canvas { Width = LogicalW, Height = LogicalH };
+            _bodyClipHost = new Canvas { Width = LogicalW, Height = LogicalH, Clip = RestingDeskBodyClip, RenderTransform = _scruffPendulumRotate };
             _bodyClipHost.Children.Add(_liveTailView);
             _bodyClipHost.Children.Add(_behindBodyAccessoryLayer);
             _bodyClipHost.Children.Add(_backBodyImg);
@@ -750,7 +818,7 @@ namespace RagdollClack
             };
             _leftPaw = CreatePawRig(shoulderX: 248, shoulderY: 370, restX: 256, restY: 524, pawImg: _imgPawLeft, isLeft: true);
             _rightPaw = CreatePawRig(shoulderX: 392, shoulderY: 370, restX: 384, restY: 524, pawImg: _imgPawRight, isLeft: false);
-            _armsClipHost = new Canvas { Width = LogicalW, Height = LogicalH, IsHitTestVisible = false };
+            _armsClipHost = new Canvas { Width = LogicalW, Height = LogicalH, IsHitTestVisible = false, RenderTransform = _scruffPendulumRotate };
             _armsClipHost.Children.Add(_armsLayer);
             _rootCanvas.Children.Add(_armsClipHost);
 
@@ -911,19 +979,73 @@ namespace RagdollClack
             runMask.Freeze();
             _runFadeBottomMask = runMask;
 
-            _headClipHost = new Canvas { Width = LogicalW, Height = LogicalH };
+            _headClipHost = new Canvas { Width = LogicalW, Height = LogicalH, RenderTransform = _scruffPendulumRotate };
             _headClipHost.Children.Add(_headGroup);
             _rootCanvas.Children.Add(_headClipHost);
 
-            // Body anchors use the torso transform, but draw over the chest ruff and paws.
+            // Body anchors use the torso transform, wrapped in a stationary clip host so ties/scarves clip cleanly at keyboard rim during sleep & handover!
             _bodyAccessoryLayer = new Canvas { Width = 640, Height = 640, RenderTransform = bodyTf, IsHitTestVisible = false };
             _bodyAccessoryLayer.SetBinding(OpacityProperty, new System.Windows.Data.Binding("Opacity") { Source = _headGroup });
-            _rootCanvas.Children.Add(_bodyAccessoryLayer);
+            _bodyAccClipHost = new Canvas { Width = LogicalW, Height = LogicalH, IsHitTestVisible = false, RenderTransform = _scruffPendulumRotate };
+            _bodyAccClipHost.Children.Add(_bodyAccessoryLayer);
+            _rootCanvas.Children.Add(_bodyAccClipHost);
+
+            // Dedicated full-body scruff-lifted stack (behind accessories -> live wagging tail -> cat body -> front accessories!)
+            var scruffHangTf = new TransformGroup();
+            scruffHangTf.Children.Add(_scruffHangScale);
+            scruffHangTf.Children.Add(_scruffPendulumRotate);
+            scruffHangTf.Children.Add(_scruffHangTranslate);
+
+            _scruffBehindAccLayer = new Canvas
+            {
+                Width = 640,
+                Height = 640,
+                RenderTransform = scruffHangTf,
+                Opacity = 0.0,
+                Visibility = Visibility.Collapsed,
+                IsHitTestVisible = false
+            };
+            _rootCanvas.Children.Add(_scruffBehindAccLayer);
+
+            _scruffTailView = new LiveTailMeshView
+            {
+                RenderTransform = scruffHangTf,
+                Opacity = 0.0,
+                Visibility = Visibility.Collapsed,
+                IsHitTestVisible = false
+            };
+            _rootCanvas.Children.Add(_scruffTailView);
+
+            _scruffHangImg = new Image
+            {
+                Width = 640,
+                Height = 640,
+                Stretch = Stretch.Uniform,
+                RenderTransform = scruffHangTf,
+                Opacity = 0.0,
+                Visibility = Visibility.Collapsed,
+                IsHitTestVisible = false
+            };
+            RenderOptions.SetBitmapScalingMode(_scruffHangImg, BitmapScalingMode.HighQuality);
+            _rootCanvas.Children.Add(_scruffHangImg);
+
+            _scruffFrontAccLayer = new Canvas
+            {
+                Width = 640,
+                Height = 640,
+                RenderTransform = scruffHangTf,
+                Opacity = 0.0,
+                Visibility = Visibility.Collapsed,
+                IsHitTestVisible = false
+            };
+            _rootCanvas.Children.Add(_scruffFrontAccLayer);
 
             // Paw attachments need the same opacity and slide as the live arms, but draw above the chest.
             _pawAccessoryLayer = new Canvas { Width = 640, Height = 640, RenderTransform = _armsTranslate, IsHitTestVisible = false };
             _pawAccessoryLayer.SetBinding(OpacityProperty, new System.Windows.Data.Binding("Opacity") { Source = _armsLayer });
-            _rootCanvas.Children.Add(_pawAccessoryLayer);
+            _pawAccHost = new Canvas { Width = LogicalW, Height = LogicalH, IsHitTestVisible = false, RenderTransform = _scruffPendulumRotate };
+            _pawAccHost.Children.Add(_pawAccessoryLayer);
+            _rootCanvas.Children.Add(_pawAccHost);
 
             // ========== Z5: FLOATING KEYCAP POPUPS & PETTING HEARTS ==========
             _effectsCanvas = new Canvas
@@ -1113,15 +1235,12 @@ namespace RagdollClack
 
             SourceInitialized += (s, e) =>
             {
-                if (!_selfTest && _keyStats != null && _rawMouse == null)
-                {
-                    _rawMouse = new RawMouseListener(this, _keyStats, () => _settings.Paused);
-                }
+                EnsureRawInputInstalled();
             };
             if (!_selfTest)
             {
                 SetupTrayIcon();
-                InstallHooks();
+                ScheduleStartupHooks();
                 RegisterSystemEvents();
                 if (_isFirstRun)
                 {
@@ -1142,7 +1261,10 @@ namespace RagdollClack
 
             if (_selfTest)
             {
-                RunSelfTest();
+                if (!string.IsNullOrEmpty(previewCatId) && !string.IsNullOrEmpty(previewOutDir))
+                    RunCatPreview(previewCatId, previewOutDir);
+                else
+                    RunSelfTest();
             }
         }
 
@@ -1328,15 +1450,16 @@ namespace RagdollClack
             double sinA = Math.Sin(rad);
             double rdx = baseSx - 320.0;
             double rdy = baseSy - 545.0;
-            double sx = 320.0 + rdx * cosA - rdy * sinA + _bodyLeanShiftX * (1.0 - _sleepBlend);
-            double sy = 545.0 + rdx * sinA + rdy * cosA;
+            double sx = 320.0 + rdx * cosA - rdy * sinA + (_bodyLeanShiftX + _dragHipTrailX * 0.45) * (1.0 - _sleepBlend);
+            double sy = 545.0 + rdx * sinA + rdy * cosA + _dragLiftY;
             rig.ShoulderX = sx;
             DrawArmGeometry(rig, arms, sx, sy, _pawWidth, _pawHeight);
             double sCurve = _sleepBlend * _sleepBlend * (3.0 - 2.0 * _sleepBlend);
-            if (sCurve > 0.001)
+            if (sCurve > 0.001 || _dragLiftBlend > 0.01)
             {
                 double baseAngle = PawAngle(LimitPawReach(rig.CurX, sx, arms) - sx, (rig.CurY - rig.ArcLift) - sy);
-                rig.PawCapRotate.Angle = baseAngle + (rig.IsLeft ? 13.0 : -13.0) * sCurve;
+                double dangleTilt = (_dragSwingAngle * 0.85 + (rig.IsLeft ? 10.0 : -10.0)) * _dragLiftBlend;
+                rig.PawCapRotate.Angle = baseAngle + (rig.IsLeft ? 13.0 : -13.0) * sCurve + dangleTilt;
             }
             double armTubeOpacity = 1.0 - Math.Max(0.0, Math.Min(1.0, (sCurve - 0.36) / 0.48));
             rig.ArmFillPath.Opacity = armTubeOpacity;
@@ -2209,6 +2332,24 @@ namespace RagdollClack
 
             _backBodyImg.Source = _imgBackBody;
             _headImg.Source = _imgHeadOpen;
+            if (_scruffHangImg != null)
+            {
+                _scruffHangImg.Source = cat.HasScruffLiveTail ? cat.ScruffHangNoTail : cat.ScruffHang;
+                if (!cat.HasScruffHang)
+                {
+                    _scruffHangImg.Opacity = 0.0;
+                    _scruffHangImg.Visibility = Visibility.Collapsed;
+                }
+            }
+            if (_scruffTailView != null)
+            {
+                var sc = cat.ScruffConfig ?? new ScruffHangConfig();
+                _scruffTailView.ConfigureForScruffHang(
+                    cat.HasScruffLiveTail ? cat.TailStraight : null,
+                    sc.TailRootX, sc.TailRootY, sc.TailLength, sc.TailWidth);
+                _scruffTailView.Opacity = 0.0;
+                _scruffTailView.Visibility = Visibility.Collapsed;
+            }
 
             // Per-pack body scale
             _breedScaleVal = cat.Scale;
@@ -2218,7 +2359,14 @@ namespace RagdollClack
             _headBreedScale.ScaleY = _breedScaleVal;
             if (_liveTailView != null)
             {
-                _liveTailView.ConfigureForCat(cat.HasLiveTail ? cat.TailStraight : null, cat.Id, _breedScaleVal);
+                _liveTailView.ConfigureForCat(
+                    cat.HasLiveTail ? cat.TailStraight : null,
+                    cat.Id,
+                    _breedScaleVal,
+                    cat.HasTailConfig ? cat.TailRootX : 0.0,
+                    cat.HasTailConfig ? cat.TailRootY : 0.0,
+                    cat.HasTailConfig ? cat.TailLength : 0.0,
+                    cat.HasTailConfig ? cat.TailWidth : 0.0);
             }
             if (_headEarMesh != null)
             {
@@ -2315,6 +2463,7 @@ namespace RagdollClack
             Canvas.SetLeft(_shockExclamation, Math.Min(546.0, rx + eyes.Right.ClipRx + 50.0));
             Canvas.SetTop(_shockExclamation, Math.Max(34.0, avgEyeCy - 140.0));
 
+            if (_gacha != null && cat != null) _gacha.SetActiveCatId(cat.Id);
             RefreshAccessoryVisual();
             if (_paletteWin != null) _paletteWin.NotifyWardrobeCatChanged();
             UpdateMenuCheckmarks();
@@ -2426,9 +2575,40 @@ namespace RagdollClack
             _behindBodyAccessoryLayer.Children.Clear();
             _bodyAccessoryLayer.Children.Clear();
             _pawAccessoryLayer.Children.Clear();
+            if (_scruffBehindAccLayer != null) _scruffBehindAccLayer.Children.Clear();
+            if (_scruffFrontAccLayer != null) _scruffFrontAccLayer.Children.Clear();
             _leftPaw.AccessoryMotion = _rightPaw.AccessoryMotion = null;
-            var worn = _gacha.GetEquippedEntries();
+            var worn = _gacha.GetEquippedEntries(_activeCat != null ? _activeCat.Id : null);
             if (worn.Count == 0) return;
+
+            bool buildScruffAcc = _activeCat != null && _activeCat.HasScruffHang && _scruffFrontAccLayer != null && _scruffBehindAccLayer != null;
+            var scEyes = (_activeCat != null && _activeCat.Eyes != null) ? _activeCat.Eyes : new CatEyesConfig();
+            double sHeadMidX = (scEyes.Left.Cx + scEyes.Right.Cx) * 0.5;
+            double sHeadMidY = (scEyes.Left.Cy + scEyes.Right.Cy) * 0.5;
+            double sEyeSpan = Math.Max(52.0, Math.Abs(scEyes.Right.Cx - scEyes.Left.Cx));
+            double sBodyX = sHeadMidX;
+            double sBodyY = sHeadMidY + sEyeSpan * 1.12;
+            double sBehindX = sHeadMidX;
+            double sBehindY = sHeadMidY + sEyeSpan * 0.58;
+            var scCfg = (_activeCat != null && _activeCat.ScruffConfig != null) ? _activeCat.ScruffConfig : new ScruffHangConfig();
+            double hHeadMidX = (scCfg.LeftEyeX + scCfg.RightEyeX) * 0.5;
+            double hHeadMidY = (scCfg.LeftEyeY + scCfg.RightEyeY) * 0.5;
+            double hEyeDx = scCfg.RightEyeX - scCfg.LeftEyeX;
+            double hEyeDy = scCfg.RightEyeY - scCfg.LeftEyeY;
+            double hEyeSpan = Math.Max(30.0, Math.Sqrt(hEyeDx * hEyeDx + hEyeDy * hEyeDy));
+            double headRatio = hEyeSpan / sEyeSpan;
+            double bodyRatio = Math.Max(0.45, Math.Min(0.85, headRatio * 1.04));
+            double pawRatio = Math.Max(0.46, Math.Min(0.82, headRatio * 0.96));
+            Point sLeftPawLocal = new Point(268, 505), sRightPawLocal = new Point(372, 505);
+            if (buildScruffAcc)
+            {
+                Point lp, rp; double ign;
+                GetRestingPawPose(_activeCat, true, out lp, out ign);
+                GetRestingPawPose(_activeCat, false, out rp, out ign);
+                var invScale = CatPreviewScale(_activeCat).Inverse;
+                sLeftPawLocal = invScale != null ? invScale.Transform(lp) : lp;
+                sRightPawLocal = invScale != null ? invScale.Transform(rp) : rp;
+            }
 
             Canvas leftPawLayer = null;
             Canvas rightPawLayer = null;
@@ -2468,6 +2648,48 @@ namespace RagdollClack
                 {
                     (placement.Anchor == AccessoryAnchor.Body ? _bodyAccessoryLayer : _accessoryLayer).Children.Add(visual);
                 }
+
+                if (buildScruffAcc)
+                {
+                    var sVisual = AccessoryArt.CreateVisual(item, _activeCat, entry.AppearanceNumber);
+                    if (sVisual != null)
+                    {
+                        double mx, my, mr;
+                        if (placement.Anchor == AccessoryAnchor.Body)
+                        {
+                            mr = bodyRatio;
+                            mx = scCfg.NeckX + (placement.X - sBodyX) * mr;
+                            my = scCfg.NeckY + (placement.Y - sBodyY) * mr;
+                        }
+                        else if (placement.Anchor == AccessoryAnchor.BehindBody)
+                        {
+                            mr = bodyRatio;
+                            mx = scCfg.NeckX + (placement.X - sBehindX) * mr;
+                            my = scCfg.NeckY + 34.0 + (placement.Y - sBehindY) * mr;
+                        }
+                        else if (placement.Anchor == AccessoryAnchor.LeftPaw || placement.Anchor == AccessoryAnchor.RightPaw)
+                        {
+                            bool left = placement.Anchor == AccessoryAnchor.LeftPaw;
+                            var sPaw = left ? sLeftPawLocal : sRightPawLocal;
+                            mr = pawRatio;
+                            mx = (left ? scCfg.LeftPawX : scCfg.RightPawX) + (placement.X - sPaw.X) * mr;
+                            my = (left ? scCfg.LeftPawY : scCfg.RightPawY) + (placement.Y - (sPaw.Y - 8.0)) * mr;
+                        }
+                        else
+                        {
+                            mr = headRatio;
+                            mx = hHeadMidX + (placement.X - sHeadMidX) * mr;
+                            my = hHeadMidY + (placement.Y - sHeadMidY) * mr;
+                        }
+                        Canvas.SetLeft(sVisual, mx);
+                        Canvas.SetTop(sVisual, my);
+                        var sm = Matrix.Identity;
+                        sm.Scale(placement.ScaleX * mr, placement.ScaleY * mr);
+                        sm.Rotate(placement.Angle);
+                        ((MatrixTransform)sVisual.RenderTransform).Matrix = sm;
+                        (placement.Anchor == AccessoryAnchor.BehindBody ? _scruffBehindAccLayer : _scruffFrontAccLayer).Children.Add(sVisual);
+                    }
+                }
             }
             if (leftPawLayer != null) _leftPaw.UpdateAccessoryMotion();
             if (rightPawLayer != null) _rightPaw.UpdateAccessoryMotion();
@@ -2491,7 +2713,28 @@ namespace RagdollClack
         {
             if (cat != null) cat.EnsureFullLoaded();
             var scene = new Canvas { Width = 640, Height = 640, IsHitTestVisible = false };
-            var body = new Image { Source = cat.BackBody, Width = 640, Height = 640, RenderTransform = CatPreviewScale(cat) };
+            if (cat != null && cat.HasLiveTail)
+            {
+                var tailView = new LiveTailMeshView { Width = 640, Height = 640, IsHitTestVisible = false };
+                tailView.ConfigureForCat(
+                    cat.TailStraight,
+                    cat.Id,
+                    cat.Scale,
+                    cat.HasTailConfig ? cat.TailRootX : 0.0,
+                    cat.HasTailConfig ? cat.TailRootY : 0.0,
+                    cat.HasTailConfig ? cat.TailLength : 0.0,
+                    cat.HasTailConfig ? cat.TailWidth : 0.0);
+                tailView.SnapToSideAndPose(1.0, null);
+                var tailClip = new RectangleGeometry(new Rect(0, 0, 640, 548));
+                tailClip.Freeze();
+                tailView.Clip = tailClip;
+                scene.Children.Add(tailView);
+            }
+            var body = new Image
+            {
+                Source = (cat != null && cat.HasLiveTail) ? cat.BackBodyNoTail : cat.BackBody,
+                Width = 640, Height = 640, RenderTransform = CatPreviewScale(cat)
+            };
             RenderOptions.SetBitmapScalingMode(body, BitmapScalingMode.HighQuality);
             scene.Children.Add(body);
 
@@ -2758,9 +3001,10 @@ namespace RagdollClack
         {
             if (!enable)
             {
-                if (_bodyClipHost != null) _bodyClipHost.Clip = null;
+                if (_bodyClipHost != null) _bodyClipHost.Clip = RestingDeskBodyClip;
                 if (_headClipHost != null) _headClipHost.Clip = null;
                 if (_armsClipHost != null) _armsClipHost.Clip = null;
+                if (_bodyAccClipHost != null) _bodyAccClipHost.Clip = null;
                 return;
             }
             bool is6Row = (_settings.KeyboardLayout == "87" || _settings.KeyboardLayout == "108");
@@ -2772,6 +3016,7 @@ namespace RagdollClack
             if (_bodyClipHost != null) _bodyClipHost.Clip = bodyClip;
             if (_headClipHost != null) _headClipHost.Clip = bodyClip;
             if (_armsClipHost != null) _armsClipHost.Clip = armsClip;
+            if (_bodyAccClipHost != null) _bodyAccClipHost.Clip = bodyClip;
         }
 
         private static double HandoverSmoothStep(double e0, double e1, double x)
@@ -3100,6 +3345,7 @@ namespace RagdollClack
             _bodyLeanShiftX = offsetX;
             _bodyBreathScale.ScaleX = sqX;
             _bodyBreathScale.ScaleY = sqY;
+            _bodyLeanSkew.AngleX = 0;
             _bodyLeanRotate.Angle = leanDeg;
             _bodyTranslate.X = offsetX;
             _bodyTranslate.Y = offsetY;
@@ -3270,6 +3516,7 @@ namespace RagdollClack
             _bodyTranslate.X = 0; _bodyTranslate.Y = 0;
             _headTranslate.X = 0; _headTranslate.Y = 0;
             _bodyLeanAngle = 0; _bodyLeanShiftX = 0;
+            _bodyLeanSkew.AngleX = 0;
             _bodyLeanRotate.Angle = 0; _headBodyLeanRotate.Angle = 0; _headRotate.Angle = 0;
             _bodyBreathScale.ScaleX = 1.0; _bodyBreathScale.ScaleY = 1.0;
             SetAllPupilScale(1.0);
@@ -3461,6 +3708,28 @@ namespace RagdollClack
             _sleepZzz.Clear();
         }
 
+        private Geometry GetSleepDeskClip()
+        {
+            bool is6Row = (_settings.KeyboardLayout == "87" || _settings.KeyboardLayout == "108");
+            if (is6Row)
+            {
+                if (_sleepDeskClip6Row == null)
+                {
+                    var g = new RectangleGeometry(new Rect(-120, -180, 880, 516.0 + 180.0));
+                    g.Freeze();
+                    _sleepDeskClip6Row = g;
+                }
+                return _sleepDeskClip6Row;
+            }
+            if (_sleepDeskClip5Row == null)
+            {
+                var g = new RectangleGeometry(new Rect(-120, -180, 880, 524.0 + 180.0));
+                g.Freeze();
+                _sleepDeskClip5Row = g;
+            }
+            return _sleepDeskClip5Row;
+        }
+
         private void ApplySleepManeMask(double s)
         {
             if (_headImg == null) return;
@@ -3468,6 +3737,13 @@ namespace RagdollClack
             {
                 if (_headImg.OpacityMask != null) _headImg.OpacityMask = null;
                 if (_headEarMesh != null && _headEarMesh.OpacityMask != null) _headEarMesh.OpacityMask = null;
+                if (_bodyAccClipHost != null)
+                {
+                    if (_bodyAccClipHost.Opacity < 1.0) _bodyAccClipHost.Opacity = 1.0;
+                    if (!_switchActive && _bodyAccClipHost.Clip != null) _bodyAccClipHost.Clip = null;
+                }
+                if (!_switchActive && _headClipHost != null && _headClipHost.Clip != null)
+                    _headClipHost.Clip = null;
                 return;
             }
             if (_sleepManeMask == null)
@@ -3493,6 +3769,17 @@ namespace RagdollClack
                 _headImg.OpacityMask = _sleepManeMask;
             if (_headEarMesh != null && _headEarMesh.OpacityMask != _sleepManeMask)
                 _headEarMesh.OpacityMask = _sleepManeMask;
+
+            // Tuck & clip chest/body accessories (tie, scarf, bowtie) cleanly behind the keyboard top rim while sleeping!
+            var sleepClip = GetSleepDeskClip();
+            if (_bodyAccClipHost != null)
+            {
+                _bodyAccClipHost.Opacity = 1.0 - HandoverSmoothStep(0.16, 0.68, s);
+                if (!_switchActive && _bodyAccClipHost.Clip != sleepClip)
+                    _bodyAccClipHost.Clip = sleepClip;
+            }
+            if (!_switchActive && _headClipHost != null && _headClipHost.Clip != sleepClip)
+                _headClipHost.Clip = sleepClip;
         }
 
         private void SpawnFocusSpark()
@@ -3642,12 +3929,28 @@ namespace RagdollClack
                         }));
                     }
                 };
+                _sessionSwitchHandler = (s, e) =>
+                {
+                    if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionUnlock ||
+                        e.Reason == Microsoft.Win32.SessionSwitchReason.SessionLogon ||
+                        e.Reason == Microsoft.Win32.SessionSwitchReason.ConsoleConnect ||
+                        e.Reason == Microsoft.Win32.SessionSwitchReason.RemoteConnect)
+                    {
+                        // Re-attach low-level hooks cleanly after Windows lock screen / login transition.
+                        Dispatcher.BeginInvoke(DispatcherPriority.Background, (Action)(() =>
+                        {
+                            ReinstallHooks();
+                            MarkUserActivity();
+                        }));
+                    }
+                };
                 _sessionEndingHandler = (s, e) => { try { Dispatcher.Invoke((Action)SaveAllNow); } catch { } };
                 _displaySettingsHandler = (s, e) =>
                 {
                     Dispatcher.BeginInvoke(DispatcherPriority.Background, (Action)EnsureOnVisibleScreen);
                 };
                 Microsoft.Win32.SystemEvents.PowerModeChanged += _powerModeHandler;
+                Microsoft.Win32.SystemEvents.SessionSwitch += _sessionSwitchHandler;
                 Microsoft.Win32.SystemEvents.SessionEnding += _sessionEndingHandler;
                 Microsoft.Win32.SystemEvents.DisplaySettingsChanged += _displaySettingsHandler;
             }
@@ -3659,11 +3962,13 @@ namespace RagdollClack
             try
             {
                 if (_powerModeHandler != null) Microsoft.Win32.SystemEvents.PowerModeChanged -= _powerModeHandler;
+                if (_sessionSwitchHandler != null) Microsoft.Win32.SystemEvents.SessionSwitch -= _sessionSwitchHandler;
                 if (_sessionEndingHandler != null) Microsoft.Win32.SystemEvents.SessionEnding -= _sessionEndingHandler;
                 if (_displaySettingsHandler != null) Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= _displaySettingsHandler;
             }
             catch { }
             _powerModeHandler = null;
+            _sessionSwitchHandler = null;
             _sessionEndingHandler = null;
             _displaySettingsHandler = null;
         }
@@ -3732,16 +4037,28 @@ namespace RagdollClack
             RefreshPaletteIfVisible();
         }
 
+        internal void SetPauseOnFullscreen(bool enabled)
+        {
+            if (_settings.PauseOnFullscreen == enabled) return;
+            _settings.PauseOnFullscreen = enabled;
+            if (!enabled && _fullscreenSafetySuspended)
+            {
+                SetFullscreenSafetySuspended(false);
+            }
+            _fullscreenPollAge = 1.0; // Re-evaluate immediately on next tick
+            _settings.Save();
+            RefreshPaletteIfVisible();
+        }
+
         private void PollFullscreen(double elapsed)
         {
-            if (_selfTest || _settings.BackgroundMode)
+            if (_selfTest) return;
+            bool needVisualHide = _settings.HideOnFullscreen && !_settings.BackgroundMode;
+            bool needSafetyPause = _settings.PauseOnFullscreen;
+            if (!needVisualHide && !needSafetyPause)
             {
                 if (_fullscreenHidden) SetFullscreenHiddenState(false);
-                return;
-            }
-            if (!_settings.HideOnFullscreen)
-            {
-                if (_fullscreenHidden) SetFullscreenHiddenState(false);
+                if (_fullscreenSafetySuspended) SetFullscreenSafetySuspended(false);
                 return;
             }
             if (_isDragging) return;
@@ -3750,10 +4067,18 @@ namespace RagdollClack
             _fullscreenPollAge = 0.0;
 
             IntPtr petHwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
-            bool shouldHide = FullscreenDetector.IsFullscreenAppOnPetMonitor(petHwnd, _selfProcessId);
+            bool anyFullscreen, onPetMonitor;
+            FullscreenDetector.DetectFullscreen(petHwnd, _selfProcessId, out anyFullscreen, out onPetMonitor);
+
+            bool shouldHide = needVisualHide && onPetMonitor;
             if (shouldHide != _fullscreenHidden)
             {
                 SetFullscreenHiddenState(shouldHide);
+            }
+            bool shouldSuspend = needSafetyPause && anyFullscreen;
+            if (shouldSuspend != _fullscreenSafetySuspended)
+            {
+                SetFullscreenSafetySuspended(shouldSuspend);
             }
         }
 
@@ -4022,6 +4347,50 @@ namespace RagdollClack
             _quickMenuWin.ShowAt(dipPt);
         }
 
+        internal bool RestartAsAdministrator(out string errorMessage)
+        {
+            errorMessage = null;
+            if (ElevationHelper.IsRunningAsAdministrator()) return true;
+            try
+            {
+                SaveAllNow();
+                string exePath = Assembly.GetExecutingAssembly().Location;
+                using (var cur = Process.GetCurrentProcess())
+                {
+                    if (cur.MainModule != null && !string.IsNullOrEmpty(cur.MainModule.FileName))
+                        exePath = cur.MainModule.FileName;
+                }
+                var psi = new ProcessStartInfo
+                {
+                    FileName = exePath,
+                    WorkingDirectory = System.IO.Path.GetDirectoryName(exePath) ?? AppPaths.SoftwareDir,
+                    Arguments = "--wait-pid " + _selfProcessId,
+                    UseShellExecute = true,
+                    Verb = "runas"
+                };
+                Process.Start(psi);
+                QuitApp();
+                return true;
+            }
+            catch (System.ComponentModel.Win32Exception ex)
+            {
+                if (ex.NativeErrorCode == 1223)
+                {
+                    errorMessage = "已取消管理员授权，桌宠继续正常运行。";
+                    return false;
+                }
+                CrashLog.Write("RestartAsAdministrator", ex);
+                errorMessage = "请求管理员权限失败：" + ex.Message;
+                return false;
+            }
+            catch (Exception ex)
+            {
+                CrashLog.Write("RestartAsAdministrator", ex);
+                errorMessage = "请求管理员权限失败：" + ex.Message;
+                return false;
+            }
+        }
+
         internal void QuitApp()
         {
             Cleanup();
@@ -4157,9 +4526,10 @@ namespace RagdollClack
         {
             if (string.IsNullOrEmpty(catId)
                 || string.Equals(catId, "agou", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(catId, "chenpi", StringComparison.OrdinalIgnoreCase))
+                || string.Equals(catId, "chenpi", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(catId, "kafei", StringComparison.OrdinalIgnoreCase))
             {
-                message = "内置猫咪（阿狗 / 陈皮）受保护，不能删除";
+                message = "内置猫咪（阿狗 / 陈皮 / 咖啡）受保护，不能删除";
                 return false;
             }
             var target = _packLib.FindCat(catId);
@@ -4225,6 +4595,10 @@ namespace RagdollClack
             _dragStartMouse = PointToScreen(e.GetPosition(this));
             _dragStartLeft = Left;
             _dragStartTop = Top;
+            _dragLastLeft = Left;
+            _dragLastTop = Top;
+            _dragVelX = 0.0;
+            _dragVelY = 0.0;
             CaptureMouse();
         }
 
@@ -4239,6 +4613,12 @@ namespace RagdollClack
                 double dy = cur.Y - _dragStartMouse.Y;
                 if (Math.Abs(dx) > 4 || Math.Abs(dy) > 4)
                 {
+                    if (!_dragMoved)
+                    {
+                        MarkUserActivity(forceWake: true);
+                        _mouseActive = false;
+                        _petTimer = 0;
+                    }
                     _dragMoved = true;
                     Left = _dragStartLeft + dx;
                     Top = _dragStartTop + dy;
@@ -4276,6 +4656,7 @@ namespace RagdollClack
 
             if (_dragMoved)
             {
+                _dragBounceVel = 240.0; // Squishy plush landing bounce!
                 _settings.Left = Left;
                 _settings.Top = Top;
                 _settings.Save();
@@ -4582,7 +4963,7 @@ namespace RagdollClack
             });
         }
 
-        private void HandleGlobalMouseEvent(int msg, int screenX, int screenY)
+        private void HandleGlobalMouseEvent(int msg, int screenX, int screenY, bool recordMoveStats = true)
         {
             if (_settings.Paused)
             {
@@ -4596,7 +4977,7 @@ namespace RagdollClack
                 _eyeInputFromKeyboard = false;
                 _idleGlanceActive = false;
                 double nowSec = _clock.Elapsed.TotalSeconds;
-                if (_hasLastScreenCursor && _keyStats != null)
+                if (recordMoveStats && _hasLastScreenCursor && _keyStats != null)
                 {
                     int dx = screenX - _lastScreenCursorX;
                     int dy = screenY - _lastScreenCursorY;
@@ -4774,8 +5155,8 @@ namespace RagdollClack
             _lastTime = now;
             TickDataServices(elapsed);
 
-            if (_settings.BackgroundMode && !_selfTest) return;
             PollFullscreen(elapsed);
+            if (_settings.BackgroundMode && !_selfTest) return;
             if (_fullscreenHidden) return;
             if (_settings.DodgeMode) PollDodge(now);
             if (_dodgeHidden) return;
@@ -5115,7 +5496,7 @@ namespace RagdollClack
                 double focusRate = targetFocus > _comboFocusLevel ? 5.2 : 2.3;
                 _comboFocusLevel += (targetFocus - _comboFocusLevel) * (1.0 - Math.Exp(-focusRate * dt));
                 if (_comboFocusLevel < 0.005) _comboFocusLevel = 0.0;
-                SetAllPupilScale(1.0 + _comboFocusLevel * 0.075);
+                SetAllPupilScale(1.0 + _comboFocusLevel * 0.075 + _dragLiftBlend * 0.11);
 
                 if (_comboFocusLevel > 0.62)
                 {
@@ -5131,11 +5512,11 @@ namespace RagdollClack
                     _focusSparkCooldown = 0.30;
                 }
 
-                // Step Live2D GPU Ear Mesh (single-ear twitches, airplane ears on pet/sleep, alert perk on Combo Focus!)
+                // Step Live2D GPU Ear Mesh (single-ear twitches, airplane ears on scruff-lift/pet/sleep, alert perk on Combo Focus!)
                 if (_headEarMesh != null && _headEarMesh.IsReady)
                 {
                     _headEarMesh.SetExpression(headExpr);
-                    _headEarMesh.Step(dt, _petTimer > 0, _sleepPhase == IdleSleepPhase.Drowsy, sCurve, _comboFocusLevel);
+                    _headEarMesh.Step(dt, _petTimer > 0, _sleepPhase == IdleSleepPhase.Drowsy, sCurve, _comboFocusLevel, _dragLiftBlend);
                     if (_headEarMesh.IsDeforming)
                     {
                         if (_headEarMesh.Visibility != Visibility.Visible) _headEarMesh.Visibility = Visibility.Visible;
@@ -5149,14 +5530,139 @@ namespace RagdollClack
                 }
             }
 
+            // 7.5. Scruff-Lift & Damped Pendulum Drag Physics (cat lifts, stretches, swings with drag inertia & bounces on drop!)
+            bool scruffActive = _isDragging && _dragMoved;
+            double rawDragVx = 0.0, rawDragVy = 0.0;
+            if (scruffActive)
+            {
+                double invDt = 1.0 / Math.Max(0.008, dt);
+                rawDragVx = Math.Max(-2800.0, Math.Min(2800.0, (Left - _dragLastLeft) * invDt));
+                rawDragVy = Math.Max(-2800.0, Math.Min(2800.0, (Top - _dragLastTop) * invDt));
+            }
+            _dragLastLeft = Left;
+            _dragLastTop = Top;
+            double dragVelLerp = 1.0 - Math.Exp(-(scruffActive ? 14.0 : 18.0) * dt);
+            _dragVelX += (rawDragVx - _dragVelX) * dragVelLerp;
+            _dragVelY += (rawDragVy - _dragVelY) * dragVelLerp;
+
+            double liftRate = scruffActive ? 14.0 : 18.0;
+            _dragLiftBlend += ((scruffActive ? 1.0 : 0.0) - _dragLiftBlend) * (1.0 - Math.Exp(-liftRate * dt));
+            if (_dragLiftBlend < 0.002) _dragLiftBlend = 0.0;
+
+            double swingTarget = scruffActive ? Math.Max(-17.0, Math.Min(17.0, _dragVelX * 0.014)) : 0.0;
+            double swingAcc = (swingTarget - _dragSwingAngle) * 145.0 - _dragSwingVel * 14.0;
+            _dragSwingVel += swingAcc * dt;
+            _dragSwingAngle = Math.Max(-20.0, Math.Min(20.0, _dragSwingAngle + _dragSwingVel * dt));
+            if (!scruffActive && Math.Abs(_dragSwingAngle) < 0.04 && Math.Abs(_dragSwingVel) < 0.2)
+            {
+                _dragSwingAngle = 0.0;
+                _dragSwingVel = 0.0;
+            }
+
+            double bounceAcc = (0.0 - _dragBounceY) * 260.0 - _dragBounceVel * 17.5;
+            _dragBounceVel += bounceAcc * dt;
+            _dragBounceY = Math.Max(-22.0, Math.Min(28.0, _dragBounceY + _dragBounceVel * dt));
+            if (Math.Abs(_dragBounceY) < 0.05 && Math.Abs(_dragBounceVel) < 0.25)
+            {
+                _dragBounceY = 0.0;
+                _dragBounceVel = 0.0;
+            }
+
+            if (scruffActive && !_forceTestEyeLook)
+            {
+                _eyeTargetX = Math.Max(-_eyeMaxLookX, Math.Min(_eyeMaxLookX, _dragVelX * 0.006));
+                _eyeTargetY = Math.Max(-_eyeMaxLookY, Math.Min(_eyeMaxLookY, -1.6 + _dragVelY * 0.004));
+            }
+
+            // If active cat has a dedicated hand-painted full-body scruff_hang.png, cross-fade seamlessly to it
+            // and hide keyboard & mouse while dragging! Otherwise keep clean seated pendulum fallback.
+            bool hasScruffSprite = _activeCat != null && _activeCat.HasScruffHang && _scruffHangImg != null;
+            double dragVertStretch = scruffActive ? Math.Max(-0.035, Math.Min(0.05, -_dragVelY * 0.000028)) : 0.0;
+            _scruffPendulumRotate.Angle = _dragSwingAngle * (1.0 - sCurve);
+            _dragHipTrailX = 0.0;
+
+            if (hasScruffSprite && _dragLiftBlend > 0.008)
+            {
+                double hangOp = Math.Max(0.0, Math.Min(1.0, _dragLiftBlend * 2.4));
+                double seatedOp = Math.Max(0.0, Math.Min(1.0, 1.0 - _dragLiftBlend * 2.6));
+                if (_scruffHangImg.Visibility != Visibility.Visible) _scruffHangImg.Visibility = Visibility.Visible;
+                _scruffHangImg.Opacity = hangOp;
+                if (_scruffBehindAccLayer != null)
+                {
+                    if (_scruffBehindAccLayer.Visibility != Visibility.Visible) _scruffBehindAccLayer.Visibility = Visibility.Visible;
+                    _scruffBehindAccLayer.Opacity = hangOp;
+                }
+                if (_scruffFrontAccLayer != null)
+                {
+                    if (_scruffFrontAccLayer.Visibility != Visibility.Visible) _scruffFrontAccLayer.Visibility = Visibility.Visible;
+                    _scruffFrontAccLayer.Opacity = hangOp;
+                }
+                if (_scruffTailView != null && _activeCat.HasScruffLiveTail && _scruffTailView.HasTexture)
+                {
+                    if (_scruffTailView.Visibility != Visibility.Visible) _scruffTailView.Visibility = Visibility.Visible;
+                    _scruffTailView.Opacity = hangOp;
+                    _scruffTailView.StepScruffHang(dt, now, _dragSwingAngle, _dragSwingVel);
+                }
+                _scruffHangScale.ScaleY = 1.0 + (0.035 + dragVertStretch) * _dragLiftBlend + Math.Sin(now * 4.2) * 0.008;
+                _scruffHangScale.ScaleX = 1.0 - (0.025 + dragVertStretch * 0.4) * _dragLiftBlend;
+                _scruffHangTranslate.Y = -6.0 * _dragLiftBlend + Math.Sin(now * 3.8) * 2.2 * _dragLiftBlend;
+
+                _bodyClipHost.Opacity = seatedOp;
+                _armsClipHost.Opacity = seatedOp;
+                _headClipHost.Opacity = seatedOp;
+                if (_bodyAccClipHost != null) _bodyAccClipHost.Opacity = seatedOp;
+                if (_pawAccHost != null) _pawAccHost.Opacity = seatedOp;
+                if (_keyboardLayer != null) { _keyboardLayer.Opacity = seatedOp; _keyboardLayer.IsHitTestVisible = seatedOp > 0.2; }
+                if (_mouseLayer != null) _mouseLayer.Opacity = seatedOp;
+            }
+            else
+            {
+                if (_scruffHangImg != null && _scruffHangImg.Visibility != Visibility.Collapsed)
+                {
+                    _scruffHangImg.Opacity = 0.0;
+                    _scruffHangImg.Visibility = Visibility.Collapsed;
+                }
+                if (_scruffBehindAccLayer != null && _scruffBehindAccLayer.Visibility != Visibility.Collapsed)
+                {
+                    _scruffBehindAccLayer.Opacity = 0.0;
+                    _scruffBehindAccLayer.Visibility = Visibility.Collapsed;
+                }
+                if (_scruffFrontAccLayer != null && _scruffFrontAccLayer.Visibility != Visibility.Collapsed)
+                {
+                    _scruffFrontAccLayer.Opacity = 0.0;
+                    _scruffFrontAccLayer.Visibility = Visibility.Collapsed;
+                }
+                if (_scruffTailView != null && _scruffTailView.Visibility != Visibility.Collapsed)
+                {
+                    _scruffTailView.Opacity = 0.0;
+                    _scruffTailView.Visibility = Visibility.Collapsed;
+                }
+                if (_bodyClipHost.Opacity < 1.0) _bodyClipHost.Opacity = 1.0;
+                if (_armsClipHost.Opacity < 1.0) _armsClipHost.Opacity = 1.0;
+                if (_headClipHost.Opacity < 1.0) _headClipHost.Opacity = 1.0;
+                if (_bodyAccClipHost != null && sCurve < 0.02 && _bodyAccClipHost.Opacity < 1.0) _bodyAccClipHost.Opacity = 1.0;
+                if (_pawAccHost != null && _pawAccHost.Opacity < 1.0) _pawAccHost.Opacity = 1.0;
+                if (_keyboardLayer != null && _keyboardLayer.Opacity < 1.0) { _keyboardLayer.Opacity = 1.0; _keyboardLayer.IsHitTestVisible = true; }
+                if (_mouseLayer != null && _mouseLayer.Opacity < 1.0) _mouseLayer.Opacity = 1.0;
+            }
+
+            if (!_switchActive && _bodyClipHost != null && !ReferenceEquals(_bodyClipHost.Clip, RestingDeskBodyClip))
+            {
+                _bodyClipHost.Clip = RestingDeskBodyClip;
+            }
+
+            _dragLiftY = -14.0 * _dragLiftBlend + _dragBounceY * 0.22;
+            double dragScaleY = 1.0 + (0.045 + dragVertStretch) * _dragLiftBlend - _dragBounceY * 0.0042;
+            double dragScaleX = 1.0 - (0.038 + dragVertStretch * 0.5) * _dragLiftBlend + _dragBounceY * 0.0032;
+
             // 8. Unified Full-Body Lean + Organic Breathing (Clack-Clack style! Body leans over mouse/keys, KEYBOARD STAYS 100% STILL!)
-            double reachTarget = (_mouseActive && _leftPaw.ActiveTimer <= 0 && _petTimer <= 0) ? 1.0 : 0.0;
+            double reachTarget = (_mouseActive && _leftPaw.ActiveTimer <= 0 && _petTimer <= 0 && !scruffActive) ? 1.0 : 0.0;
             _mouseReachBlend += (reachTarget - _mouseReachBlend) * (1.0 - Math.Exp(-11.0 * dt));
 
             // Compute desired full-body lean from mouse holding AND/OR side-key tapping!
             double targetLeanAngle = 0.0;
             double targetLeanShiftX = 0.0;
-            if (_petTimer <= 0)
+            if (_petTimer <= 0 && !scruffActive)
             {
                 if (_mouseReachBlend > 0.02)
                 {
@@ -5186,16 +5692,17 @@ namespace RagdollClack
             double breath = Math.Sin(_sleepBreathPhase) * breathAmp;
             double loafScaleY = 1.0 - 0.36 * sCurve;
             double loafScaleX = 1.0 + 0.05 * sCurve;
-            _bodyBreathScale.ScaleY = loafScaleY + breath;
-            _bodyBreathScale.ScaleX = loafScaleX - breath * 0.30;
-            _bodyLeanRotate.Angle = _bodyLeanAngle * (1.0 - sCurve);
+            _bodyBreathScale.ScaleY = (loafScaleY + breath) * dragScaleY;
+            _bodyBreathScale.ScaleX = (loafScaleX - breath * 0.30) * dragScaleX;
+            _bodyLeanSkew.AngleX = -_bodyLeanAngle * (1.0 - sCurve);
+            _bodyLeanRotate.Angle = 0.0;
             _bodyTranslate.X = _bodyLeanShiftX * (1.0 - sCurve);
-            _bodyTranslate.Y = 14.0 * sCurve;
+            _bodyTranslate.Y = 14.0 * sCurve + _dragLiftY;
 
             double sleepDropY = Math.Max(118.0, 382.0 - _activeEyeCy);
             double comboGrooveY = Math.Sin(now * 14.0) * 2.2 * _comboFocusLevel * (1.0 - sCurve);
             double headTilt = _eyeLookX * 0.28 * (1.0 - sCurve) + _drowsyTilt * (1.0 - sCurve) + (_nextSleepTiltDeg + Math.Sin(_sleepBreathPhase) * 1.4) * sCurve;
-            double headBobY = -breath * (160.0 * (1.0 - sCurve) + 210.0 * sCurve) + _drowsyNodY * (1.0 - sCurve) + sleepDropY * sCurve + comboGrooveY;
+            double headBobY = -breath * (160.0 * (1.0 - sCurve) + 210.0 * sCurve) + _drowsyNodY * (1.0 - sCurve) + sleepDropY * sCurve + comboGrooveY + _dragLiftY * 1.05;
             if (_petTimer > 0)
             {
                 headTilt = Math.Sin(now * 11.0) * 3.0;
@@ -5217,8 +5724,8 @@ namespace RagdollClack
                     isPetting: _petTimer > 0,
                     isDrowsy: _sleepPhase == IdleSleepPhase.Drowsy,
                     sleepCurve: sCurve,
-                    bodyLeanX: _bodyLeanShiftX,
-                    bodyBreathY: -breath * 95.0,
+                    bodyLeanX: _bodyLeanShiftX - _dragSwingAngle * 1.4,
+                    bodyBreathY: -breath * 95.0 + _dragLiftY,
                     sleepBreathPhase: _sleepBreathPhase,
                     focusLevel: _comboFocusLevel);
             }
@@ -5229,8 +5736,9 @@ namespace RagdollClack
                 bool sleepTransitioning = (_sleepBlend > 0.01 && _sleepBlend < 0.99) || Math.Abs(_drowsyNodY) > 0.2;
                 bool tailActive = _liveTailView != null && _liveTailView.HasTexture && (_sleepBlend < 0.99 || _liveTailView.IsActiveMotion);
                 bool earActive = _headEarMesh != null && _headEarMesh.IsDeforming;
+                bool dragMotion = _dragLiftBlend > 0.005 || Math.Abs(_dragSwingAngle) > 0.05 || Math.Abs(_dragBounceY) > 0.05;
                 bool hasMotion =
-                    sleepTransitioning || tailActive || earActive || _comboFocusLevel > 0.02 ||
+                    sleepTransitioning || tailActive || earActive || dragMotion || _comboFocusLevel > 0.02 ||
                     _petTimer > 0 || _mouseActive || _popups.Count > 0 || _hearts.Count > 0 ||
                     _leftPaw.ActiveTimer > 0 || _rightPaw.ActiveTimer > 0 ||
                     _mouseLeftClickGlow > 0.01 || _mouseRightClickGlow > 0.01 ||
@@ -5380,7 +5888,19 @@ namespace RagdollClack
 
         private void UpdatePawRig(PawRig rig, double dt, bool followMouse)
         {
-            if (followMouse)
+            if (_dragLiftBlend > 0.02)
+            {
+                // Front paws tucked politely in front of chest above the dangling lower belly & hind legs!
+                double nowSec = _clock.Elapsed.TotalSeconds;
+                double wave = Math.Sin(nowSec * 9.0 + (rig.IsLeft ? 0.0 : 1.25)) * 5.0 * _dragLiftBlend;
+                double tuckX = rig.IsLeft ? 18.0 : -18.0;
+                double dangleX = rig.RestX + (tuckX - _dragSwingAngle * 0.85) * _dragLiftBlend + wave;
+                double dangleY = rig.RestY - 38.0 * _dragLiftBlend + _dragBounceY * 0.25;
+                rig.TargetX = dangleX;
+                rig.TargetY = dangleY;
+                rig.ArcLift *= Math.Pow(0.001, dt);
+            }
+            else if (followMouse)
             {
                 // Grip the sliding wireless mouse naturally on its upper-center dome!
                 rig.TargetX = _mousePosX + 6.0;
@@ -5420,10 +5940,10 @@ namespace RagdollClack
                 try { _audioEngine.Dispose(); } catch { }
                 _audioEngine = null;
             }
-            if (_rawMouse != null)
+            if (_rawInput != null)
             {
-                try { _rawMouse.Dispose(); } catch { }
-                _rawMouse = null;
+                try { _rawInput.Dispose(); } catch { }
+                _rawInput = null;
             }
             if (_quickMenuWin != null)
             {

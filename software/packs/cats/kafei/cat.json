@@ -1,0 +1,87 @@
+{
+  "id": "kafei",
+  "name": "咖啡",
+  "order": 3,
+  "scale": 1.0,
+  "eyes": {
+    "maxLookX": 6.8,
+    "maxLookY": 4.4,
+    "left": {
+      "cx": 268.2,
+      "cy": 192.2,
+      "clipRx": 24.0,
+      "clipRy": 17.8,
+      "pupilDiam": 28.4,
+      "irisInner": "#F4B942",
+      "irisMid": "#CC7E18",
+      "irisOuter": "#824208",
+      "pupilCenter": "#2E1C12",
+      "pupilEdge": "#140B07",
+      "hlSize": 7.2,
+      "hlAlpha": 255
+    },
+    "right": {
+      "cx": 373.5,
+      "cy": 192.2,
+      "clipRx": 24.0,
+      "clipRy": 17.8,
+      "pupilDiam": 28.4,
+      "irisInner": "#F4B942",
+      "irisMid": "#CC7E18",
+      "irisOuter": "#824208",
+      "pupilCenter": "#2E1C12",
+      "pupilEdge": "#140B07",
+      "hlSize": 7.2,
+      "hlAlpha": 255
+    }
+  },
+  "arms": {
+    "halfWUpper": 42.0,
+    "halfWWrist": 28.0,
+    "pawWidth": 92.0,
+    "pawHeight": 60.0,
+    "leftShoulderX": 244.0,
+    "rightShoulderX": 396.0,
+    "shoulderY": 374.0,
+    "leftRestX": 255.0,
+    "rightRestX": 385.0,
+    "restY": 524.0,
+    "maxSideReach": 138.0,
+    "outerBulge": 6.5,
+    "outerBulgeStretch": 3.0,
+    "innerPinch": 3.0,
+    "innerPinchStretch": 1.5,
+    "innerCurveEnd": 2.0,
+    "mouseLeanAngle": 10.2,
+    "mouseLeanShiftX": 24.0,
+    "solidShoulder": false,
+    "furTop": "#EEDAC0",
+    "furMid": "#F2E0C7",
+    "furLow": "#F5E5CE",
+    "furTip": "#F8ECD9",
+    "strokeColor": "#9A816E"
+  },
+  "tail": {
+    "type": "fluffy"
+  },
+  "shockFx": {
+    "x": 128.0,
+    "y": 118.0
+  },
+  "scruffHang": {
+    "leftEyeX": 292.0,
+    "leftEyeY": 110.0,
+    "rightEyeX": 348.0,
+    "rightEyeY": 110.0,
+    "neckX": 320.0,
+    "neckY": 182.0,
+    "leftPawX": 286.0,
+    "leftPawY": 268.0,
+    "rightPawX": 344.0,
+    "rightPawY": 268.0,
+    "tailRootX": 320.0,
+    "tailRootY": 412.0,
+    "tailLength": 198.0,
+    "tailWidth": 86.0
+  }
+}

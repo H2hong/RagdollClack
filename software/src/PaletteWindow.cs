@@ -1245,6 +1245,42 @@ namespace RagdollClack
                     }, false));
                     actCount++;
                 }
+                if (MatchesQuery("重连", "监听", "键盘", "修复", "hook", "rawinput"))
+                {
+                    actWrap.Children.Add(BuildActionPill("↻", "重连键鼠监听", () =>
+                    {
+                        _ownerPet.RefreshInputListeners();
+                        SetToast("已重新注册 Raw Input 与全局键鼠钩子。", true);
+                    }, false));
+                    actCount++;
+                }
+                if (MatchesQuery("管理员", "全屏", "游戏", "兼容", "权限", "admin", "uac"))
+                {
+                    bool isAdmin = ElevationHelper.IsRunningAsAdministrator();
+                    var adminPill = BuildActionPill(
+                        isAdmin ? "✓" : "⚡",
+                        isAdmin ? "管理员模式运行中" : "管理员重启(兼容全屏游戏)",
+                        () =>
+                        {
+                            if (ElevationHelper.IsRunningAsAdministrator())
+                            {
+                                _ownerPet.RefreshInputListeners();
+                                SetToast("当前已以管理员身份运行，可监听高权限全屏游戏键鼠。", true);
+                                return;
+                            }
+                            string err;
+                            if (!_ownerPet.RestartAsAdministrator(out err) && !string.IsNullOrEmpty(err))
+                            {
+                                SetToast(err, false);
+                            }
+                        },
+                        false);
+                    adminPill.ToolTip = isAdmin
+                        ? "当前拥有管理员权限，可直接监听以管理员运行的全屏游戏键鼠输入（打强反作弊竞技网游建议改用普通权限并开启「全屏防误报」）。"
+                        : "仅适合单机/非强反作弊高权限游戏；若打无畏契约、三角洲、英雄联盟等强反作弊网游，建议保持普通权限并开启下方「全屏防误报」。";
+                    actWrap.Children.Add(adminPill);
+                    actCount++;
+                }
                 if (MatchesQuery("退出", "关闭", "quit", "exit"))
                 {
                     actWrap.Children.Add(BuildActionPill("⏻", "退出桌宠", () =>
@@ -1315,7 +1351,18 @@ namespace RagdollClack
                     {
                         _ownerPet.SetHideOnFullscreen(!st.HideOnFullscreen);
                         SetToast(st.HideOnFullscreen ? "检测到同屏全屏游戏或视频时将自动避让隐藏，退出全屏后恢复。" : "已关闭全屏自动隐藏。", true);
-                    }, "同屏运行全屏游戏/视频时自动临时隐藏并降频，仍照常记录键鼠与盲盒。"));
+                    }, "同屏运行全屏游戏/视频时自动临时隐藏并降频。"));
+                    togCount++;
+                }
+                if (MatchesQuery("防误报", "反作弊", "全屏", "安全", "游戏", "anticheat", "safe", "pause"))
+                {
+                    togWrap.Children.Add(BuildTogglePill("全屏防误报", st.PauseOnFullscreen, () =>
+                    {
+                        _ownerPet.SetPauseOnFullscreen(!st.PauseOnFullscreen);
+                        SetToast(st.PauseOnFullscreen
+                            ? "已开启全屏防误报：检测到全屏游戏时将自动暂停监听并彻底卸载钩子与 Raw Input，退出全屏后无缝恢复。"
+                            : "已关闭全屏防误报：全屏期间将保持后台监听。", true);
+                    }, "检测到任意屏幕运行全屏游戏时，彻底卸载键鼠钩子与 Raw Input（适合强反作弊网游，零误报风险），退出全屏后自动恢复。"));
                     togCount++;
                 }
                 if (MatchesQuery("开机", "自启", "自启动", "startup", "boot"))
@@ -1993,7 +2040,8 @@ namespace RagdollClack
             row.Children.Add(avatarBox);
 
             bool isCustom = !string.Equals(cat.Id, "agou", StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(cat.Id, "chenpi", StringComparison.OrdinalIgnoreCase);
+                && !string.Equals(cat.Id, "chenpi", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(cat.Id, "kafei", StringComparison.OrdinalIgnoreCase);
 
             var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             info.Children.Add(new TextBlock
@@ -2005,17 +2053,6 @@ namespace RagdollClack
                 Foreground = active ? Accent : TextPrimary,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 Margin = new Thickness(0, 0, isCustom ? 16 : 0, 0)
-            });
-            string animTag = cat.HasCustomClips
-                ? (cat.HasSpineManifest ? "整段动画 + 骨骼" : "整段自定义动画")
-                : (cat.HasSpineManifest ? "60FPS 骨骼动画" : "基础交互包");
-            info.Children.Add(new TextBlock
-            {
-                Text = animTag,
-                FontFamily = UiFont,
-                FontSize = 10.5,
-                Foreground = TextMuted,
-                Margin = new Thickness(0, 3, 0, 0)
             });
             row.Children.Add(info);
 

@@ -41,6 +41,7 @@ namespace RagdollClack
         // Anatomical ear pivots for current CatPack
         private double _pivotLX = 212.0, _pivotLY = 132.0;
         private double _pivotRX = 428.0, _pivotRY = 132.0;
+        private double _motionScale = 1.0;
 
         // Crisp independent Left & Right ear springs + smooth airplane-ear spring
         private readonly TailSpring1D _twitchL = new TailSpring1D(0.0, 26.0, 0.42);
@@ -175,8 +176,18 @@ namespace RagdollClack
             SetExpression(0);
 
             double eyeFloorY, crownCenterX, crownHalfGap;
+            _motionScale = 1.0;
             string id = cat != null ? (cat.Id ?? "") : "";
-            if (string.Equals(id, "agou", StringComparison.OrdinalIgnoreCase))
+            if (cat != null && cat.HasEarConfig)
+            {
+                _pivotLX = cat.EarLeftX; _pivotLY = cat.EarLeftY;
+                _pivotRX = cat.EarRightX; _pivotRY = cat.EarRightY;
+                eyeFloorY = cat.EarEyeFloorY;
+                crownCenterX = (_pivotLX + _pivotRX) * 0.5;
+                crownHalfGap = cat.EarCrownHalfGap;
+                _motionScale = cat.EarMotionScale;
+            }
+            else if (string.Equals(id, "agou", StringComparison.OrdinalIgnoreCase))
             {
                 _pivotLX = 212.0; _pivotLY = 132.0;
                 _pivotRX = 428.0; _pivotRY = 132.0;
@@ -275,12 +286,12 @@ namespace RagdollClack
             RebuildMesh(degL, degR);
         }
 
-        public void Step(double dt, bool isPetting, bool isDrowsy, double sleepCurve, double focusLevel)
+        public void Step(double dt, bool isPetting, bool isDrowsy, double sleepCurve, double focusLevel, double scruffLift = 0.0)
         {
             if (!_isReady) return;
 
             // 1. Spontaneous feline ear twitches (frequent when awake, rare tiny dream twitch when sleeping!)
-            if (!isPetting)
+            if (!isPetting && scruffLift < 0.25)
             {
                 _nextTwitchIn -= dt;
                 if (_nextTwitchIn <= 0.0)
@@ -312,9 +323,11 @@ namespace RagdollClack
                     TriggerEarTwitch(_doubleFlickIsLeft, 0.78);
             }
 
-            // 2. Emotional Ear Posture Target (Airplane Ears on pet/sleep, Alert Perk on fast Combo Focus!)
+            // 2. Emotional Ear Posture Target (Airplane Ears on scruff-lift/pet/sleep, Alert Perk on fast Combo Focus!)
             double targetOutwardDeg = 0.0;
-            if (isPetting)
+            if (scruffLift > 0.04)
+                targetOutwardDeg = 25.0 * scruffLift;            // Helpless cute scruff-lifted airplane ears!
+            else if (isPetting)
                 targetOutwardDeg = 22.0;                         // Blissful soft airplane ears (飞机耳)!
             else if (sleepCurve > 0.02)
                 targetOutwardDeg = 14.5 * sleepCurve;            // Relaxed sleepy ear droop
@@ -342,6 +355,8 @@ namespace RagdollClack
 
         private void RebuildMesh(double degL, double degR)
         {
+            degL *= _motionScale;
+            degR *= _motionScale;
             _lastDegL = degL;
             _lastDegR = degR;
 

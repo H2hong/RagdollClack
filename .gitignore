@@ -24,3 +24,4 @@ settings.ini
 # OS & editor temp files
 .DS_Store
 Thumbs.db
+software/demo/.edge-validation-profile/

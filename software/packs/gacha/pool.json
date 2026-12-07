@@ -3,9 +3,9 @@
   "starterThresholds": [100, 200, 300],
   "dropPityThreshold": 2888,
   "dropChancePerInput": 0.001,
-  "pitySr": 10,
-  "pitySsr": 30,
-  "rarityWeights": [52, 26, 14, 6, 2],
+  "pitySr": 15,
+  "pitySsr": 50,
+  "rarityWeights": [620, 235, 110, 30, 5],
   "items": [
     { "id": "dried_fish", "name": "酥脆小鱼干", "rarity": 0, "icon": "🐟", "desc": "键盘敲累了，先奖励自己一根小鱼干。" },
     { "id": "catnip_leaf", "name": "新鲜猫薄荷", "rarity": 0, "icon": "🌿", "desc": "闻一口就想在键盘上打滚的神奇叶子。" },

@@ -154,22 +154,37 @@ namespace RagdollClack
     }
 
     /// <summary>
-    /// Windows Raw Input (WM_INPUT) background listener for mouse buttons (L/R/M/X1/X2) & scroll wheel.
-    /// Captures all 5 mouse buttons + wheel cleanly in the background, separate from keyboard stats.
+    /// Unified Windows Raw Input (WM_INPUT + RIDEV_INPUTSINK) background listener hosted on a dedicated
+    /// message-only window (HWND_MESSAGE). Captures global keyboard + all 5 mouse buttons + wheel + relative
+    /// motion cleanly even when the pet window is hidden (fullscreen/background mode) or when Windows drops
+    /// low-level hooks during cold boot / startup stalls.
     /// </summary>
-    internal sealed class RawMouseListener : IDisposable
+    internal sealed class RawInputListener : IDisposable
     {
         private const int WM_INPUT = 0x00FF;
         private const uint RID_INPUT = 0x10000003;
         private const uint RIM_TYPEMOUSE = 0;
+        private const uint RIM_TYPEKEYBOARD = 1;
+        private const uint RIDEV_REMOVE = 0x00000001;
         private const uint RIDEV_INPUTSINK = 0x00000100;
 
         private const ushort RI_MOUSE_LEFT_BUTTON_DOWN = 0x0001;
+        private const ushort RI_MOUSE_LEFT_BUTTON_UP = 0x0002;
         private const ushort RI_MOUSE_RIGHT_BUTTON_DOWN = 0x0004;
+        private const ushort RI_MOUSE_RIGHT_BUTTON_UP = 0x0008;
         private const ushort RI_MOUSE_MIDDLE_BUTTON_DOWN = 0x0010;
         private const ushort RI_MOUSE_BUTTON_4_DOWN = 0x0040;
         private const ushort RI_MOUSE_BUTTON_5_DOWN = 0x0100;
         private const ushort RI_MOUSE_WHEEL = 0x0400;
+        private const ushort MOUSE_MOVE_ABSOLUTE = 0x0001;
+
+        private const ushort RI_KEY_BREAK = 0x0001;
+        private const ushort RI_KEY_E0 = 0x0002;
+
+        private const int WM_LBUTTONDOWN = 0x0201;
+        private const int WM_LBUTTONUP = 0x0202;
+        private const int WM_RBUTTONDOWN = 0x0204;
+        private const int WM_RBUTTONUP = 0x0205;
 
         [StructLayout(LayoutKind.Sequential)]
         private struct RAWINPUTDEVICE
@@ -201,6 +216,17 @@ namespace RagdollClack
             [FieldOffset(20)] public uint ulExtraInformation;
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RAWKEYBOARD
+        {
+            public ushort MakeCode;
+            public ushort Flags;
+            public ushort Reserved;
+            public ushort VKey;
+            public uint Message;
+            public uint ExtraInformation;
+        }
+
         [DllImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool RegisterRawInputDevices(RAWINPUTDEVICE[] pRawInputDevices, uint uiNumDevices, uint cbSize);
@@ -208,50 +234,143 @@ namespace RagdollClack
         [DllImport("user32.dll", SetLastError = true)]
         private static extern uint GetRawInputData(IntPtr hRawInput, uint uiCommand, IntPtr pData, ref uint pcbSize, uint cbSizeHeader);
 
+        [DllImport("user32.dll")]
+        private static extern uint MapVirtualKey(uint uCode, uint uMapType);
+
         private readonly KeyStatsEngine _engine;
         private readonly Func<bool> _isPaused;
+        private readonly Action<int, bool> _onRawKey;
+        private readonly Action<int> _onRawMouseButton;
+        private readonly Action<int, int> _onRawMouseMove;
         private readonly int _headerSize;
+        private readonly int _keyboardMinSize;
+        private readonly int _mouseMinSize;
         private HwndSource _source;
+        private bool _ownsSource;
         private IntPtr _buf;
         private uint _bufSize;
         private bool _disposed;
 
-        public RawMouseListener(Window window, KeyStatsEngine engine, Func<bool> isPaused)
+        public bool MouseActive { get; private set; }
+        public bool KeyboardActive { get; private set; }
+
+        public RawInputListener(
+            Window fallbackWindow,
+            KeyStatsEngine engine,
+            Func<bool> isPaused,
+            Action<int, bool> onRawKey,
+            Action<int> onRawMouseButton,
+            Action<int, int> onRawMouseMove)
         {
             _engine = engine;
             _isPaused = isPaused;
+            _onRawKey = onRawKey;
+            _onRawMouseButton = onRawMouseButton;
+            _onRawMouseMove = onRawMouseMove;
             _headerSize = Marshal.SizeOf(typeof(RAWINPUTHEADER));
+            _keyboardMinSize = _headerSize + Marshal.SizeOf(typeof(RAWKEYBOARD));
+            _mouseMinSize = _headerSize + 20;
             _bufSize = 256;
             _buf = Marshal.AllocHGlobal((int)_bufSize);
 
-            var helper = new WindowInteropHelper(window);
-            IntPtr hwnd = helper.Handle;
-            if (hwnd == IntPtr.Zero) return;
-
-            var rid = new RAWINPUTDEVICE[1];
-            rid[0].usUsagePage = 0x01; // Generic Desktop Controls
-            rid[0].usUsage = 0x02;     // Mouse
-            rid[0].dwFlags = RIDEV_INPUTSINK;
-            rid[0].hwndTarget = hwnd;
-
-            if (RegisterRawInputDevices(rid, 1, (uint)Marshal.SizeOf(typeof(RAWINPUTDEVICE))))
+            IntPtr hwnd = IntPtr.Zero;
+            try
             {
-                _source = HwndSource.FromHwnd(hwnd);
-                if (_source != null)
+                // Dedicated message-only HWND stays alive regardless of PetWindow Hide()/Show()!
+                var p = new HwndSourceParameters("RagdollClack_RawInputSink")
                 {
-                    _source.AddHook(WndProc);
+                    Width = 0,
+                    Height = 0,
+                    WindowStyle = 0,
+                    ParentWindow = new IntPtr(-3) // HWND_MESSAGE
+                };
+                _source = new HwndSource(p);
+                _ownsSource = true;
+                hwnd = _source.Handle;
+            }
+            catch (Exception ex)
+            {
+                CrashLog.Write("RawInput.CreateMessageWindow", ex);
+                _source = null;
+                _ownsSource = false;
+            }
+
+            if (hwnd == IntPtr.Zero && fallbackWindow != null)
+            {
+                try
+                {
+                    var helper = new WindowInteropHelper(fallbackWindow);
+                    hwnd = helper.EnsureHandle();
+                    _source = HwndSource.FromHwnd(hwnd);
+                    _ownsSource = false;
+                }
+                catch { }
+            }
+
+            if (hwnd == IntPtr.Zero || _source == null) return;
+
+            uint devSize = (uint)Marshal.SizeOf(typeof(RAWINPUTDEVICE));
+            var both = new RAWINPUTDEVICE[2];
+            both[0].usUsagePage = 0x01; // Generic Desktop Controls
+            both[0].usUsage = 0x02;     // Mouse
+            both[0].dwFlags = RIDEV_INPUTSINK;
+            both[0].hwndTarget = hwnd;
+
+            both[1].usUsagePage = 0x01; // Generic Desktop Controls
+            both[1].usUsage = 0x06;     // Keyboard
+            both[1].dwFlags = RIDEV_INPUTSINK;
+            both[1].hwndTarget = hwnd;
+
+            if (RegisterRawInputDevices(both, 2, devSize))
+            {
+                MouseActive = true;
+                KeyboardActive = true;
+            }
+            else
+            {
+                int errBoth = Marshal.GetLastWin32Error();
+                var singleMouse = new[] { both[0] };
+                var singleKb = new[] { both[1] };
+                MouseActive = RegisterRawInputDevices(singleMouse, 1, devSize);
+                int errMouse = MouseActive ? 0 : Marshal.GetLastWin32Error();
+                KeyboardActive = RegisterRawInputDevices(singleKb, 1, devSize);
+                int errKb = KeyboardActive ? 0 : Marshal.GetLastWin32Error();
+                if (!MouseActive || !KeyboardActive)
+                {
+                    CrashLog.Write("RawInput.Register", new Exception(
+                        string.Format("RegisterRawInputDevices partial/failed: bothErr={0}, mouseOk={1}({2}), kbOk={3}({4})",
+                            errBoth, MouseActive, errMouse, KeyboardActive, errKb)));
                 }
             }
+
+            if (MouseActive || KeyboardActive)
+            {
+                _source.AddHook(WndProc);
+            }
+        }
+
+        internal static int NormalizeRawVKey(ushort rawVKey, ushort makeCode, ushort flags)
+        {
+            if (rawVKey == 0 || rawVKey == 0xFF) return 0;
+            bool isE0 = (flags & RI_KEY_E0) != 0;
+            if (rawVKey == 0x10) // VK_SHIFT -> VK_LSHIFT / VK_RSHIFT
+            {
+                uint mapped = makeCode != 0 ? MapVirtualKey(makeCode, 3) : 0; // MAPVK_VSC_TO_VK_EX
+                if (mapped == 0xA0 || mapped == 0xA1) return (int)mapped;
+                return makeCode == 0x36 ? 0xA1 : 0xA0;
+            }
+            if (rawVKey == 0x11) // VK_CONTROL -> VK_LCONTROL / VK_RCONTROL
+                return isE0 ? 0xA3 : 0xA2;
+            if (rawVKey == 0x12) // VK_MENU -> VK_LMENU / VK_RMENU
+                return isE0 ? 0xA5 : 0xA4;
+            return rawVKey;
         }
 
         private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
-            if (msg == WM_INPUT && !_disposed && _engine != null)
+            if (msg == WM_INPUT && !_disposed)
             {
-                if (_isPaused == null || !_isPaused())
-                {
-                    ProcessRawInput(lParam);
-                }
+                ProcessRawInput(lParam);
             }
             return IntPtr.Zero;
         }
@@ -276,24 +395,53 @@ namespace RagdollClack
                     return;
                 }
             }
-            if (res == unchecked((uint)-1) || res < _headerSize + 20) return;
+            if (res == unchecked((uint)-1) || res < _headerSize) return;
 
             var hdr = (RAWINPUTHEADER)Marshal.PtrToStructure(_buf, typeof(RAWINPUTHEADER));
-            if (hdr.dwType != RIM_TYPEMOUSE) return;
+            if (hdr.dwType == RIM_TYPEKEYBOARD)
+            {
+                if (res < _keyboardMinSize || _onRawKey == null) return;
+                IntPtr kbPtr = new IntPtr(_buf.ToInt64() + _headerSize);
+                var rk = (RAWKEYBOARD)Marshal.PtrToStructure(kbPtr, typeof(RAWKEYBOARD));
+                int vk = NormalizeRawVKey(rk.VKey, rk.MakeCode, rk.Flags);
+                if (vk == 0) return;
+                bool isKeyUp = (rk.Flags & RI_KEY_BREAK) != 0;
+                _onRawKey(vk, isKeyUp);
+                return;
+            }
+
+            if (hdr.dwType != RIM_TYPEMOUSE || res < _mouseMinSize) return;
 
             IntPtr mousePtr = new IntPtr(_buf.ToInt64() + _headerSize);
             var rm = (RAWMOUSE)Marshal.PtrToStructure(mousePtr, typeof(RAWMOUSE));
+            bool paused = _isPaused != null && _isPaused();
 
             ushort bf = rm.usButtonFlags;
-            if ((bf & RI_MOUSE_LEFT_BUTTON_DOWN) != 0) _engine.RecordMouseAction("MouseLeft", 1, true);
-            if ((bf & RI_MOUSE_RIGHT_BUTTON_DOWN) != 0) _engine.RecordMouseAction("MouseRight", 1, true);
-            if ((bf & RI_MOUSE_MIDDLE_BUTTON_DOWN) != 0) _engine.RecordMouseAction("MouseMiddle", 1, true);
-            if ((bf & RI_MOUSE_BUTTON_4_DOWN) != 0) _engine.RecordMouseAction("MouseX1", 1, true);
-            if ((bf & RI_MOUSE_BUTTON_5_DOWN) != 0) _engine.RecordMouseAction("MouseX2", 1, true);
-            if ((bf & RI_MOUSE_WHEEL) != 0 && rm.usButtonData != 0)
+            if (!paused && _engine != null)
             {
-                int steps = Math.Max(1, (int)Math.Round(Math.Abs((double)rm.usButtonData) / 120.0));
-                _engine.RecordMouseAction(rm.usButtonData > 0 ? "WheelUp" : "WheelDown", steps, false);
+                if ((bf & RI_MOUSE_LEFT_BUTTON_DOWN) != 0) _engine.RecordMouseAction("MouseLeft", 1, true);
+                if ((bf & RI_MOUSE_RIGHT_BUTTON_DOWN) != 0) _engine.RecordMouseAction("MouseRight", 1, true);
+                if ((bf & RI_MOUSE_MIDDLE_BUTTON_DOWN) != 0) _engine.RecordMouseAction("MouseMiddle", 1, true);
+                if ((bf & RI_MOUSE_BUTTON_4_DOWN) != 0) _engine.RecordMouseAction("MouseX1", 1, true);
+                if ((bf & RI_MOUSE_BUTTON_5_DOWN) != 0) _engine.RecordMouseAction("MouseX2", 1, true);
+                if ((bf & RI_MOUSE_WHEEL) != 0 && rm.usButtonData != 0)
+                {
+                    int steps = Math.Max(1, (int)Math.Round(Math.Abs((double)rm.usButtonData) / 120.0));
+                    _engine.RecordMouseAction(rm.usButtonData > 0 ? "WheelUp" : "WheelDown", steps, false);
+                }
+            }
+
+            if (_onRawMouseButton != null && bf != 0)
+            {
+                if (!paused && (bf & RI_MOUSE_LEFT_BUTTON_DOWN) != 0) _onRawMouseButton(WM_LBUTTONDOWN);
+                if ((bf & RI_MOUSE_LEFT_BUTTON_UP) != 0) _onRawMouseButton(WM_LBUTTONUP);
+                if (!paused && (bf & RI_MOUSE_RIGHT_BUTTON_DOWN) != 0) _onRawMouseButton(WM_RBUTTONDOWN);
+                if ((bf & RI_MOUSE_RIGHT_BUTTON_UP) != 0) _onRawMouseButton(WM_RBUTTONUP);
+            }
+
+            if (!paused && _onRawMouseMove != null && (rm.usFlags & MOUSE_MOVE_ABSOLUTE) == 0 && (rm.lLastX != 0 || rm.lLastY != 0))
+            {
+                _onRawMouseMove(rm.lLastX, rm.lLastY);
             }
         }
 
@@ -301,10 +449,29 @@ namespace RagdollClack
         {
             if (_disposed) return;
             _disposed = true;
+            try
+            {
+                uint devSize = (uint)Marshal.SizeOf(typeof(RAWINPUTDEVICE));
+                var remove = new List<RAWINPUTDEVICE>(2);
+                if (MouseActive)
+                    remove.Add(new RAWINPUTDEVICE { usUsagePage = 0x01, usUsage = 0x02, dwFlags = RIDEV_REMOVE, hwndTarget = IntPtr.Zero });
+                if (KeyboardActive)
+                    remove.Add(new RAWINPUTDEVICE { usUsagePage = 0x01, usUsage = 0x06, dwFlags = RIDEV_REMOVE, hwndTarget = IntPtr.Zero });
+                if (remove.Count > 0)
+                    RegisterRawInputDevices(remove.ToArray(), (uint)remove.Count, devSize);
+            }
+            catch { }
+            MouseActive = false;
+            KeyboardActive = false;
             if (_source != null)
             {
                 try { _source.RemoveHook(WndProc); } catch { }
+                if (_ownsSource)
+                {
+                    try { _source.Dispose(); } catch { }
+                }
                 _source = null;
+                _ownsSource = false;
             }
             if (_buf != IntPtr.Zero)
             {

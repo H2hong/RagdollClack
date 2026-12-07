@@ -1,9 +1,10 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.Principal;
 using System.Text;
 using System.Threading;
 using Microsoft.Win32;
@@ -219,6 +220,7 @@ namespace RagdollClack
         public bool BackgroundMode = false;
         public bool DodgeMode = false;
         public bool HideOnFullscreen = true;
+        public bool PauseOnFullscreen = false;
         public bool Paused = false;
         public bool InteractionSound = true;
         public bool TypingSound = false;
@@ -275,6 +277,7 @@ namespace RagdollClack
                     case "BackgroundMode": if (bool.TryParse(v, out b)) s.BackgroundMode = b; break;
                     case "DodgeMode": if (bool.TryParse(v, out b)) s.DodgeMode = b; break;
                     case "HideOnFullscreen": if (bool.TryParse(v, out b)) s.HideOnFullscreen = b; break;
+                    case "PauseOnFullscreen": if (bool.TryParse(v, out b)) s.PauseOnFullscreen = b; break;
                     case "Paused": if (bool.TryParse(v, out b)) s.Paused = b; break;
                     case "InteractionSound": if (bool.TryParse(v, out b)) s.InteractionSound = b; break;
                     case "TypingSound": if (bool.TryParse(v, out b)) s.TypingSound = b; break;
@@ -308,6 +311,7 @@ namespace RagdollClack
                 "BackgroundMode=" + BackgroundMode,
                 "DodgeMode=" + DodgeMode,
                 "HideOnFullscreen=" + HideOnFullscreen,
+                "PauseOnFullscreen=" + PauseOnFullscreen,
                 "Paused=" + Paused,
                 "InteractionSound=" + InteractionSound,
                 "TypingSound=" + TypingSound,
@@ -414,6 +418,29 @@ namespace RagdollClack
                 _mutex = null;
             }
             _ownsMutex = false;
+        }
+    }
+
+    /// <summary>
+    /// Windows privilege inspection helper (used to explain/enable compatibility with elevated fullscreen games).
+    /// </summary>
+    internal static class ElevationHelper
+    {
+        public static bool IsRunningAsAdministrator()
+        {
+            try
+            {
+                using (var identity = WindowsIdentity.GetCurrent())
+                {
+                    if (identity == null) return false;
+                    var principal = new WindowsPrincipal(identity);
+                    return principal.IsInRole(WindowsBuiltInRole.Administrator);
+                }
+            }
+            catch
+            {
+                return false;
+            }
         }
     }
 
@@ -548,27 +575,33 @@ namespace RagdollClack
 
         public static bool IsFullscreenAppOnPetMonitor(IntPtr petHwnd, int selfProcessId)
         {
+            bool anyFullscreen, onPetMonitor;
+            DetectFullscreen(petHwnd, selfProcessId, out anyFullscreen, out onPetMonitor);
+            return onPetMonitor;
+        }
+
+        public static void DetectFullscreen(IntPtr petHwnd, int selfProcessId, out bool anyFullscreen, out bool onPetMonitor)
+        {
+            anyFullscreen = false;
+            onPetMonitor = false;
             try
             {
                 IntPtr fg = GetForegroundWindow();
-                if (fg == IntPtr.Zero || !IsWindowVisible(fg) || IsIconic(fg)) return false;
+                if (fg == IntPtr.Zero || !IsWindowVisible(fg) || IsIconic(fg)) return;
 
                 uint fgPid;
                 GetWindowThreadProcessId(fg, out fgPid);
-                if (fgPid == (uint)selfProcessId) return false;
+                if (fgPid == (uint)selfProcessId) return;
 
                 var cls = new StringBuilder(128);
                 if (GetClassName(fg, cls, cls.Capacity) > 0 && ExcludedShellClasses.Contains(cls.ToString()))
-                    return false;
+                    return;
 
                 NativeRect rect;
-                if (!GetWindowRect(fg, out rect)) return false;
+                if (!GetWindowRect(fg, out rect)) return;
 
                 var fgScreen = WinForms.Screen.FromHandle(fg);
-                var petScreen = petHwnd != IntPtr.Zero ? WinForms.Screen.FromHandle(petHwnd) : WinForms.Screen.PrimaryScreen;
-                if (fgScreen == null || petScreen == null) return false;
-                if (!string.Equals(fgScreen.DeviceName, petScreen.DeviceName, StringComparison.OrdinalIgnoreCase))
-                    return false;
+                if (fgScreen == null) return;
 
                 var b = fgScreen.Bounds;
                 bool coversFullBounds =
@@ -576,21 +609,28 @@ namespace RagdollClack
                     rect.Top <= b.Top + 2 &&
                     rect.Right >= b.Right - 2 &&
                     rect.Bottom >= b.Bottom - 2;
-                if (!coversFullBounds) return false;
+                if (!coversFullBounds) return;
 
                 var w = fgScreen.WorkingArea;
                 bool taskbarTakesSpace =
                     Math.Abs(b.Height - w.Height) > 4 ||
                     Math.Abs(b.Width - w.Width) > 4;
-                if (taskbarTakesSpace) return true;
+                if (!taskbarTakesSpace)
+                {
+                    // When taskbar is auto-hidden, distinguish true borderless fullscreen from a normal maximized window.
+                    uint style = GetWindowStyle(fg);
+                    if ((style & WS_CAPTION) != 0) return;
+                }
 
-                // When taskbar is auto-hidden, distinguish true borderless fullscreen from a normal maximized window.
-                uint style = GetWindowStyle(fg);
-                return (style & WS_CAPTION) == 0;
+                anyFullscreen = true;
+                var petScreen = petHwnd != IntPtr.Zero ? WinForms.Screen.FromHandle(petHwnd) : WinForms.Screen.PrimaryScreen;
+                onPetMonitor = petScreen != null &&
+                    string.Equals(fgScreen.DeviceName, petScreen.DeviceName, StringComparison.OrdinalIgnoreCase);
             }
             catch
             {
-                return false;
+                anyFullscreen = false;
+                onPetMonitor = false;
             }
         }
     }

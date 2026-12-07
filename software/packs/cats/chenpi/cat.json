@@ -132,5 +132,21 @@
         238.0
       ]
     }
+  },
+  "scruffHang": {
+    "leftEyeX": 296.0,
+    "leftEyeY": 138.0,
+    "rightEyeX": 344.0,
+    "rightEyeY": 138.0,
+    "neckX": 320.0,
+    "neckY": 204.0,
+    "leftPawX": 290.0,
+    "leftPawY": 286.0,
+    "rightPawX": 350.0,
+    "rightPawY": 286.0,
+    "tailRootX": 320.0,
+    "tailRootY": 404.0,
+    "tailLength": 196.0,
+    "tailWidth": 84.0
   }
 }
